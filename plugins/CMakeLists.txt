@@ -67,6 +67,11 @@ add_core_module(
     WITH_MESSAGE
 )
 add_core_module(
+    durian-bridge
+    PLATFORMS WINDOWS MACOS LINUX
+    WITH_MESSAGE
+)
+add_core_module(
     frontend-tools
     PLATFORMS WINDOWS MACOS LINUX
     WITH_MESSAGE

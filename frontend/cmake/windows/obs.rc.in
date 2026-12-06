@@ -7,15 +7,15 @@ BEGIN
   BEGIN
     BLOCK "040904B0"
     BEGIN
-      VALUE "CompanyName", "OBS"
-      VALUE "FileDescription", "OBS Studio"
+      VALUE "CompanyName", "Cyber Haute Couture"
+      VALUE "FileDescription", "Durian Streaming Studio"
       VALUE "FileVersion", "${OBS_VERSION_CANONICAL}"
-      VALUE "InternalName", "obs"
-      VALUE "OriginalFilename", "obs"
-      VALUE "ProductName", "OBS Studio"
+      VALUE "InternalName", "durian-studio"
+      VALUE "OriginalFilename", "durian-studio.exe"
+      VALUE "ProductName", "Durian Streaming Studio"
       VALUE "ProductVersion", "${OBS_VERSION_CANONICAL}"
-      VALUE "Comments", "Free and open source software for video recording and live streaming"
-      VALUE "LegalCopyright", "${OBS_LEGAL_COPYRIGHT}"
+      VALUE "Comments", "Durian Streaming Studio — Free and open source streaming suite based on OBS Studio (GPL-2.0-or-later)"
+      VALUE "LegalCopyright", "Copyright (C) Cyber Haute Couture & OBS Project Contributors (GPL-2.0-or-later)"
     END
   END
 

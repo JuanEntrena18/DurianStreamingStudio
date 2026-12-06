@@ -1,0 +1,46 @@
+cmake_minimum_required(VERSION 3.28...3.30)
+
+find_package(Qt6 REQUIRED Widgets Network)
+
+add_library(durian-bridge MODULE)
+add_library(OBS::durian-bridge ALIAS durian-bridge)
+
+set(DURIAN_EDITION "standard" CACHE STRING "Durian Streaming Studio edition (standard, lite, beta)")
+set(DURIAN_VERSION "0.9.0" CACHE STRING "Durian Streaming Studio version")
+
+target_sources(
+  durian-bridge
+  PRIVATE
+    src/durian-config.hpp
+    src/engine-manager.hpp
+    src/engine-manager.cpp
+    src/scene-injector.hpp
+    src/scene-injector.cpp
+    src/dock-manager.hpp
+    src/dock-manager.cpp
+    src/plugin-main.cpp
+)
+
+target_compile_definitions(
+  durian-bridge
+  PRIVATE
+    DURIAN_EDITION_STR="${DURIAN_EDITION}"
+    DURIAN_VERSION_STR="${DURIAN_VERSION}"
+)
+
+target_link_libraries(
+  durian-bridge
+  PRIVATE
+    OBS::frontend-api
+    OBS::libobs
+    Qt6::Widgets
+    Qt6::Network
+)
+
+set_target_properties_obs(
+  durian-bridge
+  PROPERTIES
+    FOLDER plugins/durian-bridge
+    PREFIX ""
+    AUTOMOC ON
+)
