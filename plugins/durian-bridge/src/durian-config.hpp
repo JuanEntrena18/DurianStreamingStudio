@@ -15,11 +15,11 @@
 namespace durian {
 
 #ifndef DURIAN_EDITION_STR
-#define DURIAN_EDITION_STR "standard"
+#define DURIAN_EDITION_STR "beta"
 #endif
 
 #ifndef DURIAN_VERSION_STR
-#define DURIAN_VERSION_STR "0.9.0"
+#define DURIAN_VERSION_STR "0.9.0-beta.1"
 #endif
 
 constexpr const char *kProductName = "Durian Streaming Studio";
