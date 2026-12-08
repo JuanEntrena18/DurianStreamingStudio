@@ -7,7 +7,9 @@
 #include "durian-config.hpp"
 #include "dock-manager.hpp"
 #include "engine-manager.hpp"
+#include "multistream-manager.hpp"
 #include "scene-injector.hpp"
+#include "vibe-frame-tap.hpp"
 
 #include <obs-module.h>
 #include <obs-frontend-api.h>
@@ -20,8 +22,10 @@ OBS_MODULE_USE_DEFAULT_LOCALE("durian-bridge", "en-US")
 namespace {
 
 std::unique_ptr<durian::EngineManager> g_engine;
-std::unique_ptr<durian::SceneInjector> g_injector;
+std::unique_ptr<durian::MultistreamManager> g_multistream;
+std::unique_ptr<durian::VibeFrameTap> g_vibeTap;
 std::unique_ptr<durian::DockManager> g_docks;
+std::unique_ptr<durian::SceneInjector> g_injector;
 
 void on_frontend_event(enum obs_frontend_event event, void *)
 {
@@ -32,7 +36,27 @@ void on_frontend_event(enum obs_frontend_event event, void *)
 		if (g_injector) {
 			g_injector->start(durian::kDefaultBridgePort);
 		}
+		if (g_docks) {
+			g_docks->registerNativeDocks();
+		}
+	} else if (event == OBS_FRONTEND_EVENT_STREAMING_STARTED) {
+		if (g_multistream) {
+			g_multistream->startAutoTargets();
+		}
+	} else if (event == OBS_FRONTEND_EVENT_STREAMING_STOPPING || event == OBS_FRONTEND_EVENT_STREAMING_STOPPED) {
+		if (g_multistream) {
+			g_multistream->stopAllTargets();
+		}
 	} else if (event == OBS_FRONTEND_EVENT_EXIT) {
+		if (g_vibeTap) {
+			g_vibeTap->setEnabled(false);
+		}
+		if (g_multistream) {
+			g_multistream->stopAllTargets();
+		}
+		if (g_docks) {
+			g_docks->shutdownDocks();
+		}
 		if (g_injector) {
 			g_injector->stop();
 		}
@@ -46,7 +70,7 @@ void on_frontend_event(enum obs_frontend_event event, void *)
 
 MODULE_EXPORT const char *obs_module_description(void)
 {
-	return "Durian Streaming Studio native integration bridge (Engine, Docks, 1-Click Overlays, Telemetry)";
+	return "Durian Streaming Studio native integration bridge (Engine, Docks, 1-Click Overlays, Multistream RTMP, Telemetry, Vibe CV Tap)";
 }
 
 bool obs_module_load(void)
@@ -54,8 +78,11 @@ bool obs_module_load(void)
 	blog(LOG_INFO, "[durian-bridge] Loading %s v%s (%s)", durian::kProductName, durian::kVersion, durian::kEdition);
 
 	g_engine = std::make_unique<durian::EngineManager>();
-	g_injector = std::make_unique<durian::SceneInjector>(g_engine.get());
-	g_docks = std::make_unique<durian::DockManager>(g_engine.get());
+	g_multistream = std::make_unique<durian::MultistreamManager>();
+	g_vibeTap = std::make_unique<durian::VibeFrameTap>();
+	g_docks = std::make_unique<durian::DockManager>(g_engine.get(), g_multistream.get());
+	g_injector =
+		std::make_unique<durian::SceneInjector>(g_engine.get(), g_multistream.get(), g_vibeTap.get(), g_docks.get());
 
 	g_docks->registerToolsMenu();
 	obs_frontend_add_event_callback(on_frontend_event, nullptr);
@@ -67,6 +94,14 @@ void obs_module_unload(void)
 {
 	obs_frontend_remove_event_callback(on_frontend_event, nullptr);
 
+	if (g_vibeTap) {
+		g_vibeTap->setEnabled(false);
+		g_vibeTap.reset();
+	}
+	if (g_multistream) {
+		g_multistream->stopAllTargets();
+		g_multistream.reset();
+	}
 	if (g_injector) {
 		g_injector->stop();
 		g_injector.reset();

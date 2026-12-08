@@ -1,0 +1,36 @@
+<svg viewBox="0 0 120 120" width="512" height="512" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="StreamDaemon Logo">
+  <defs>
+    <linearGradient id="sdOuter" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#c084fc" />
+      <stop offset="45%" stop-color="#7c3aed" />
+      <stop offset="100%" stop-color="#06b6d4" />
+    </linearGradient>
+    <linearGradient id="sdCore" x1="15%" y1="10%" x2="85%" y2="90%">
+      <stop offset="0%" stop-color="#1e1338" />
+      <stop offset="55%" stop-color="#0f0a1e" />
+      <stop offset="100%" stop-color="#070510" />
+    </linearGradient>
+    <linearGradient id="sdHorn" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="65%" stop-color="#e9d5ff" />
+      <stop offset="100%" stop-color="#a855f7" />
+    </linearGradient>
+    <linearGradient id="sdVisor" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#22d3ee" />
+      <stop offset="50%" stop-color="#a855f7" />
+      <stop offset="100%" stop-color="#f43f5e" />
+    </linearGradient>
+  </defs>
+  <polygon points="60,6 106,32 106,88 60,114 14,88 14,32" fill="url(#sdOuter)" />
+  <polygon points="60,11 101,35 101,85 60,109 19,85 19,35" fill="url(#sdCore)" />
+  <polygon points="60,16 96,37 96,83 60,104 24,83 24,37" fill="none" stroke="rgba(192, 132, 252, 0.25)" stroke-width="1.2" />
+  <path d="M 47 28 A 18 18 0 0 1 73 28" fill="none" stroke="#22d3ee" stroke-width="2.2" stroke-linecap="round" opacity="0.85" />
+  <circle cx="60" cy="31" r="2.6" fill="#22d3ee" />
+  <path d="M 30 26 L 46 42 L 54 38 L 60 43 L 66 38 L 74 42 L 90 26 L 86 52 L 91 62 L 78 86 L 60 98 L 42 86 L 29 62 L 34 52 Z" fill="url(#sdHorn)" />
+  <path d="M 39 50 L 53 55 L 60 51 L 67 55 L 81 50 L 83 63 L 73 81 L 60 90 L 47 81 L 37 63 Z" fill="#120b24" />
+  <polygon points="41,57 56,62 54,68 39,63" fill="url(#sdVisor)" />
+  <polygon points="79,57 64,62 66,68 81,63" fill="url(#sdVisor)" />
+  <polygon points="43,58.5 53,62 52,64.5 42,61" fill="#ffffff" opacity="0.9" />
+  <polygon points="77,58.5 67,62 68,64.5 78,61" fill="#ffffff" opacity="0.9" />
+  <path d="M 48 75 L 54 71 L 60 76 L 66 71 L 72 75 L 67 83 L 60 86 L 53 83 Z" fill="url(#sdOuter)" opacity="0.95" />
+</svg>

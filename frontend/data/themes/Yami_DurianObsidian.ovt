@@ -1,0 +1,118 @@
+/* ------------------------------------------------------------------------- *
+ * Durian Streaming Studio — Official Qt 6 Theme Variant ("Durian Obsidian") *
+ * Copyright (C) 2026 Cyber Haute Couture                                    *
+ * License: GPL-2.0-or-later                                                 *
+ * ------------------------------------------------------------------------- */
+
+@OBSThemeMeta {
+    name: 'Durian Obsidian';
+    id: 'com.cyberhautecouture.Yami.DurianObsidian';
+    extends: 'com.obsproject.Yami';
+    author: 'Cyber Haute Couture';
+    dark: 'true';
+}
+
+@OBSThemeVars {
+    --grey1: #7b7999;
+    --grey2: #5d5a7a;
+    --grey3: #2a2744;
+    --grey4: #1d1a33;
+    --grey5: #151326;
+    --grey6: #0e0c1b;
+    --grey7: #090814;
+    --grey8: #06050d;
+
+    --primary: #7c3aed;
+    --primary_light: #9333ea;
+    --primary_dark: #5b21b6;
+
+    --border_color: #23203d;
+
+    --input_bg: #0c0a18;
+    --input_bg_hover: #131026;
+    --input_bg_focus: #0a0916;
+
+    --list_item_bg_selected: rgba(124, 58, 237, 0.34);
+    --list_item_bg_hover: rgba(124, 58, 237, 0.18);
+
+    --input_border: #2c284a;
+    --input_border_hover: #4c3f7a;
+    --input_border_focus: #8b5cf6;
+
+    --button_bg: #1a1730;
+    --button_bg_hover: #28224a;
+    --button_bg_down: #120f24;
+    --button_bg_disabled: #100e1e;
+
+    --button_bg_red: #7f1d1d;
+    --button_bg_red_hover: #991b1b;
+    --button_bg_red_down: #5c1414;
+
+    --button_border: #2e2950;
+    --button_border_hover: #8b5cf6;
+    --button_border_focus: #22d3ee;
+
+    --tab_bg_down: #1f1a3c;
+    --tab_border_hover: #8b5cf6;
+    --tab_border_focus: #22d3ee;
+    --tab_border_selected: #7c3aed;
+
+    --scrollbar_handle: #272442;
+    --scrollbar_hover: #7c3aed;
+    --scrollbar_down: #6d28d9;
+    --scrollbar_border: #151326;
+
+    --toolbutton_bg: #151326;
+    --toolbutton_bg_hover: #262147;
+    --toolbutton_bg_down: #100e1e;
+}
+
+QMainWindow, QDialog {
+    background-color: var(--grey8);
+}
+
+QMainWindow::separator {
+    background-color: var(--grey7);
+    width: 3px;
+    height: 3px;
+}
+
+QMainWindow::separator:hover {
+    background-color: var(--primary);
+}
+
+QDockWidget::title {
+    background-color: var(--grey6);
+    border-bottom: 1px solid var(--border_color);
+    padding: 5px 8px;
+    font-weight: 600;
+}
+
+QMenuBar {
+    background-color: var(--grey7);
+    border-bottom: 1px solid var(--border_color);
+}
+
+QMenuBar::item:selected {
+    background-color: rgba(124, 58, 237, 0.25);
+}
+
+QMenu {
+    background-color: var(--grey6);
+    border: 1px solid var(--border_color);
+}
+
+QMenu::separator {
+    background-color: var(--border_color);
+}
+
+QPushButton:checked {
+    background-color: var(--primary);
+    border-color: #a78bfa;
+    color: #ffffff;
+}
+
+QStatusBar {
+    background-color: var(--grey7);
+    border-top: 1px solid var(--border_color);
+}

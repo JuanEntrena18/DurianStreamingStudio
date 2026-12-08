@@ -31,7 +31,9 @@
 !CODESTYLE.md
 !COPYING
 !INSTALL
-!README.rst
+!README.md
+!DURIAN_PATCHES.md
+!/branding
 
 # Exclude lock files
 *.lock.json

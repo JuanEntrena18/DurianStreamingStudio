@@ -14,11 +14,35 @@ target_sources(
     src/durian-config.hpp
     src/engine-manager.hpp
     src/engine-manager.cpp
+    src/multistream-manager.hpp
+    src/multistream-manager.cpp
+    src/vibe-frame-tap.hpp
+    src/vibe-frame-tap.cpp
     src/scene-injector.hpp
     src/scene-injector.cpp
     src/dock-manager.hpp
     src/dock-manager.cpp
+    src/obs-importer.hpp
+    src/obs-importer.cpp
+    src/transparent-chat.hpp
+    src/transparent-chat.cpp
+    src/quick-actions-dock.hpp
+    src/quick-actions-dock.cpp
+    src/activity-feed-dock.hpp
+    src/activity-feed-dock.cpp
+    src/multistream-dock.hpp
+    src/multistream-dock.cpp
+    src/github-updater.hpp
+    src/github-updater.cpp
+    src/onboarding-dialog.hpp
+    src/onboarding-dialog.cpp
     src/plugin-main.cpp
+)
+
+target_include_directories(
+  durian-bridge
+  PRIVATE
+    "${CMAKE_SOURCE_DIR}/plugins/obs-browser/panel"
 )
 
 target_compile_definitions(
