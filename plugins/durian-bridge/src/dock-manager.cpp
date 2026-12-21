@@ -14,6 +14,8 @@
 #include "obs-importer.hpp"
 #include "onboarding-dialog.hpp"
 #include "quick-actions-dock.hpp"
+#include "stats-dock.hpp"
+#include "stream-manager-dock.hpp"
 #include "transparent-chat.hpp"
 
 #include <obs.h>
@@ -108,6 +110,15 @@ void DockManager::registerNativeDocks()
 	}
 
 	// ── 1. 100% NATIVE QT 6 DOCKS (0 CEF processes, < 10 MB RAM total) ──
+	m_streamManagerDock = new StreamManagerDockWidget(m_engine, [this]() { toggleTransparentChat(); });
+	if (obs_frontend_add_dock_by_id("durian_dock_dashboard", "Durian: Gestor del Stream", m_streamManagerDock)) {
+		m_registeredDockIds.push_back("durian_dock_dashboard");
+		blog(LOG_INFO, "[durian-bridge] Registered native Qt 6 dock: Gestor del Stream (Broadcast Control Desk)");
+	} else {
+		delete m_streamManagerDock;
+		m_streamManagerDock = nullptr;
+	}
+
 	m_activityDock = new ActivityFeedDockWidget(m_engine);
 	if (obs_frontend_add_dock_by_id("durian_dock_activity", "Durian: Feed de Actividad (TW + YT)", m_activityDock)) {
 		m_registeredDockIds.push_back("durian_dock_activity");
@@ -135,6 +146,15 @@ void DockManager::registerNativeDocks()
 		m_multistreamDock = nullptr;
 	}
 
+	m_statsDock = new StatsDockWidget(m_engine);
+	if (obs_frontend_add_dock_by_id("durian_dock_kpi", "Durian: Estadísticas", m_statsDock)) {
+		m_registeredDockIds.push_back("durian_dock_kpi");
+		blog(LOG_INFO, "[durian-bridge] Registered native Qt 6 dock: Estadísticas visuales");
+	} else {
+		delete m_statsDock;
+		m_statsDock = nullptr;
+	}
+
 	// Silent background GitHub update check 5s after startup
 	QTimer::singleShot(5000, this, [this]() { checkUpdates(false); });
 
@@ -156,15 +176,12 @@ void DockManager::registerNativeDocks()
 	const bool isLite = QString::fromUtf8(kEdition).compare("lite", Qt::CaseInsensitive) == 0;
 
 	const QVector<DockDescriptor> docks = {
-		{"durian_dock_dashboard", "Durian: Gestor del Stream", "dashboard", false},
 		{"durian_dock_chat", "Durian: Chat Multistream", "chat", false},
 		{"durian_dock_overlays", "Durian: Game Overlays (+57)", "obs", false},
 		{"durian_dock_giveaway", "Durian: Sorteos", "giveaway", false},
 		{"durian_dock_prediction", "Durian: Predicciones", "prediction", false},
-		{"durian_dock_kpi", "Durian: Estadísticas", "kpi", true},
 		{"durian_dock_vibe", "Durian: Vibe Daemons", "vibedaemon", true},
 		{"durian_dock_config", "Durian: Configuración", "config", false},
-		{"durian_dock_hub", "Durian Studio Hub", "studio", false},
 	};
 
 	const std::string startupScript = buildStartupScript().toStdString();
@@ -225,6 +242,8 @@ void DockManager::shutdownDocks()
 		m_activityDock->stopStream();
 		m_activityDock = nullptr; // owned/freed by obs_frontend_remove_dock
 	}
+	m_streamManagerDock = nullptr;
+	m_statsDock = nullptr;
 	m_quickActionsDock = nullptr;
 	m_multistreamDock = nullptr;
 

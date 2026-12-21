@@ -21,6 +21,8 @@ class GitHubUpdater;
 class MultistreamDockWidget;
 class MultistreamManager;
 class QuickActionsDockWidget;
+class StatsDockWidget;
+class StreamManagerDockWidget;
 class TransparentChatWindow;
 
 struct DockDescriptor {
@@ -59,6 +61,8 @@ private:
 	ActivityFeedDockWidget *m_activityDock = nullptr;
 	QuickActionsDockWidget *m_quickActionsDock = nullptr;
 	MultistreamDockWidget *m_multistreamDock = nullptr;
+	StatsDockWidget *m_statsDock = nullptr;
+	StreamManagerDockWidget *m_streamManagerDock = nullptr;
 	GitHubUpdater *m_updater = nullptr;
 	QVector<QString> m_registeredDockIds;
 	QVector<QCefWidget *> m_cefWidgets;

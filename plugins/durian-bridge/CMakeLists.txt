@@ -32,6 +32,10 @@ target_sources(
     src/activity-feed-dock.cpp
     src/multistream-dock.hpp
     src/multistream-dock.cpp
+    src/stream-manager-dock.hpp
+    src/stream-manager-dock.cpp
+    src/stats-dock.hpp
+    src/stats-dock.cpp
     src/github-updater.hpp
     src/github-updater.cpp
     src/onboarding-dialog.hpp

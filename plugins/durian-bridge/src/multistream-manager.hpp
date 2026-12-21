@@ -40,12 +40,13 @@ public:
 	void loadConfig();
 	void saveConfig() const;
 
-	QJsonArray statusJson() const;
+	QJsonArray statusJson();
 	bool upsertTarget(const QJsonObject &obj, QString *errorOut = nullptr);
 	bool removeTarget(const QString &id);
 
 	bool startTarget(const QString &id, QString *errorOut = nullptr);
 	void stopTarget(const QString &id);
+	void startAllTargets();
 	void startAutoTargets();
 	void stopAllTargets();
 

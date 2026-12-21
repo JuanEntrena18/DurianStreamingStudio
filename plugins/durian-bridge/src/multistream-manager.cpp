@@ -12,6 +12,7 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QStandardPaths>
+#include <QTimer>
 #include <QUuid>
 
 namespace durian {
@@ -108,12 +109,25 @@ void MultistreamManager::releaseTargetHandles(MultistreamTarget &target)
 	target.active = false;
 }
 
-QJsonArray MultistreamManager::statusJson() const
+QJsonArray MultistreamManager::statusJson()
 {
 	QJsonArray arr;
-	for (const MultistreamTarget &t : m_targets) {
-		const bool isLive = t.output && obs_output_active(t.output);
+	for (MultistreamTarget &t : m_targets) {
+		bool isLive = t.output && obs_output_active(t.output);
 		const bool reconnecting = t.output && obs_output_reconnecting(t.output);
+
+		// Capture asynchronous RTMP connection errors (invalid key, rejected handshake, dropped server)
+		if (t.output && t.active && !isLive && !reconnecting) {
+			const char *err = obs_output_get_last_error(t.output);
+			t.lastError = (err && *err)
+					      ? QString::fromUtf8(err)
+					      : QStringLiteral("Conexión RTMP cerrada (verifica la URL y la Stream Key)");
+			blog(LOG_WARNING, "[durian-bridge] Multistream '%s' stopped unexpectedly: %s",
+			     qPrintable(t.name), qPrintable(t.lastError));
+			releaseTargetHandles(t);
+			isLive = false;
+		}
+
 		const int dropped = t.output ? obs_output_get_frames_dropped(t.output) : 0;
 		const qint64 bytes = t.output ? static_cast<qint64>(obs_output_get_total_bytes(t.output)) : 0;
 
@@ -279,17 +293,33 @@ void MultistreamManager::stopTarget(const QString &id)
 	}
 }
 
-void MultistreamManager::startAutoTargets()
+void MultistreamManager::startAllTargets()
 {
 	for (MultistreamTarget &t : m_targets) {
-		if (t.autoStart && !t.server.isEmpty() && !t.key.isEmpty()) {
+		if (!t.server.isEmpty() && !t.key.isEmpty() && !(t.output && obs_output_active(t.output))) {
 			QString err;
 			if (!startTarget(t.id, &err)) {
-				blog(LOG_WARNING, "[durian-bridge] Auto-start multistream '%s' failed: %s",
+				blog(LOG_WARNING, "[durian-bridge] Multistream '%s' start failed: %s",
 				     qPrintable(t.name), qPrintable(err));
 			}
 		}
 	}
+}
+
+void MultistreamManager::startAutoTargets()
+{
+	// Delay 600ms so OBS's primary GPU encoder is fully active before attaching secondary outputs
+	QTimer::singleShot(600, this, [this]() {
+		for (MultistreamTarget &t : m_targets) {
+			if (t.autoStart && !t.server.isEmpty() && !t.key.isEmpty()) {
+				QString err;
+				if (!startTarget(t.id, &err)) {
+					blog(LOG_WARNING, "[durian-bridge] Auto-start multistream '%s' failed: %s",
+					     qPrintable(t.name), qPrintable(err));
+				}
+			}
+		}
+	});
 }
 
 void MultistreamManager::stopAllTargets()

@@ -51,7 +51,9 @@ private:
 	QByteArray m_sseBuffer;
 	QTimer *m_reconnectTimer = nullptr;
 
+	QLabel *m_liveDot = nullptr;
 	QLabel *m_countBadge = nullptr;
+	QLabel *m_emptyLabel = nullptr;
 	QWidget *m_simBar = nullptr;
 	QListWidget *m_list = nullptr;
 	QVector<QPushButton *> m_filterBtns;
