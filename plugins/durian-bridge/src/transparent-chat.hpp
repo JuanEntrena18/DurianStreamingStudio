@@ -104,6 +104,8 @@ protected:
 private:
 	void handleSseEvent(const QString &eventName, const QJsonObject &payload);
 	void addSampleMessage();
+	void refreshVoiceCombo();
+	void openVoiceManagerDialog();
 
 	QString configFilePath() const;
 	void loadSettings();
@@ -125,6 +127,8 @@ private:
 	QComboBox *m_ttsVoiceCombo = nullptr;
 	QComboBox *m_ttsRateCombo = nullptr;
 	QSlider *m_ttsVolSlider = nullptr;
+	QLabel *m_ttsVolPctLabel = nullptr;
+	QLabel *m_ttsStatusLabel = nullptr;
 	QCheckBox *m_ttsAuthorChk = nullptr;
 	QCheckBox *m_ttsEventsChk = nullptr;
 	QCheckBox *m_ttsIgnoreCmdChk = nullptr;
@@ -139,7 +143,7 @@ private:
 	bool m_showEvents = true;
 	bool m_ttsEnabled = false;
 	bool m_ttsPanelOpen = false;
-	int m_ttsVoiceMode = 0;
+	QString m_ttsVoiceId = QStringLiteral("piper:es_ES-davefx-medium");
 	int m_ttsVolume = 85;
 	double m_ttsRate = 1.0;
 	bool m_ttsReadAuthor = true;

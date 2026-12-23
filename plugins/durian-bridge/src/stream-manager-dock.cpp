@@ -6,6 +6,7 @@
 ******************************************************************************/
 
 #include "stream-manager-dock.hpp"
+#include "audio-ducking.hpp"
 #include "durian-api-client.hpp"
 #include "durian-ui-kit.hpp"
 
@@ -259,6 +260,28 @@ StreamManagerDockWidget::StreamManagerDockWidget(DurianApiClient *api, std::func
 	});
 	audioRow->addWidget(m_desktopBtn, 1);
 	root->addLayout(audioRow);
+
+	// 1-Click Audio Ducking (sidechain compressor: Mic ducks Desktop Audio)
+	auto *duckRow = new QHBoxLayout();
+	duckRow->setSpacing(6);
+
+	m_duckBtn = new QPushButton("Audio Ducking: OFF", content);
+	m_duckBtn->setIcon(ui::svgIcon(ui::icons::kDucking, QColor("#ECEEF2"), 14));
+	m_duckBtn->setToolTip("Baja automáticamente el audio del escritorio/juego al hablar por el micrófono");
+	connect(m_duckBtn, &QPushButton::clicked, this, &StreamManagerDockWidget::toggleAudioDucking);
+	duckRow->addWidget(m_duckBtn, 1);
+
+	m_duckPresetCombo = new QComboBox(content);
+	m_duckPresetCombo->setFixedWidth(96);
+	m_duckPresetCombo->setToolTip("Intensidad de reducción del Audio Ducking");
+	m_duckPresetCombo->addItem("Suave", static_cast<int>(audio_ducking::Preset::Soft));
+	m_duckPresetCombo->addItem("Estándar", static_cast<int>(audio_ducking::Preset::Balanced));
+	m_duckPresetCombo->addItem("Fuerte", static_cast<int>(audio_ducking::Preset::Strong));
+	m_duckPresetCombo->setCurrentIndex(1);
+	connect(m_duckPresetCombo, &QComboBox::currentIndexChanged, this,
+		&StreamManagerDockWidget::applyAudioDuckingPreset);
+	duckRow->addWidget(m_duckPresetCombo);
+	root->addLayout(duckRow);
 
 	// ── 5. SCENES (PROGRAM TALLY GRID) ──
 	auto *scenesLbl = new QLabel("Escenas", content);
@@ -691,6 +714,58 @@ void StreamManagerDockWidget::refreshAudioControls()
 	updateAudioBtn(m_micBtn, m_micSourceName, "Mic activo", "Mic silenciado", ui::icons::kMicOn, ui::icons::kMicOff);
 	updateAudioBtn(m_desktopBtn, m_desktopSourceName, "Audio activo", "Audio silenciado", ui::icons::kSpeakerOn,
 		       ui::icons::kSpeakerOff);
+
+	// Sync 1-click Audio Ducking button state
+	if (m_duckBtn) {
+		const bool ready = !m_micSourceName.isEmpty() && !m_desktopSourceName.isEmpty();
+		m_duckBtn->setEnabled(ready);
+		if (m_duckPresetCombo) m_duckPresetCombo->setEnabled(ready);
+		m_duckingActive = ready && audio_ducking::isEnabled(m_desktopSourceName);
+		m_duckBtn->setText(m_duckingActive ? QStringLiteral("Audio Ducking: ON")
+						   : QStringLiteral("Audio Ducking: OFF"));
+		const QString duckObj = m_duckingActive ? QStringLiteral("audioOn") : QString();
+		if (m_duckBtn->objectName() != duckObj) {
+			m_duckBtn->setIcon(ui::svgIcon(ui::icons::kDucking,
+						       m_duckingActive ? QColor("#a7f3d0") : QColor("#ECEEF2"), 14));
+			m_duckBtn->setObjectName(duckObj);
+			m_duckBtn->style()->unpolish(m_duckBtn);
+			m_duckBtn->style()->polish(m_duckBtn);
+		}
+		if (m_duckingActive && m_duckPresetCombo) {
+			const int pIdx = static_cast<int>(audio_ducking::currentPreset(m_desktopSourceName));
+			if (m_duckPresetCombo->currentIndex() != pIdx) {
+				m_duckPresetCombo->blockSignals(true);
+				m_duckPresetCombo->setCurrentIndex(pIdx);
+				m_duckPresetCombo->blockSignals(false);
+			}
+		}
+	}
+}
+
+void StreamManagerDockWidget::toggleAudioDucking()
+{
+	const bool next = !m_duckingActive;
+	const auto preset = static_cast<audio_ducking::Preset>(m_duckPresetCombo ? m_duckPresetCombo->currentData().toInt()
+										 : 1);
+	QString err;
+	if (!audio_ducking::setEnabled(m_desktopSourceName, m_micSourceName, next, preset, &err)) {
+		flashStatus(err.isEmpty() ? QStringLiteral("No se pudo activar Audio Ducking") : err, true);
+		return;
+	}
+	refreshAudioControls();
+	flashStatus(next ? QStringLiteral("✓ Audio Ducking activado (%1 → %2)")
+				   .arg(m_micSourceName, m_desktopSourceName)
+			 : QStringLiteral("Audio Ducking desactivado"));
+}
+
+void StreamManagerDockWidget::applyAudioDuckingPreset()
+{
+	if (!m_duckingActive) return;
+	const auto preset = static_cast<audio_ducking::Preset>(m_duckPresetCombo->currentData().toInt());
+	QString err;
+	if (audio_ducking::setEnabled(m_desktopSourceName, m_micSourceName, true, preset, &err)) {
+		flashStatus(QStringLiteral("✓ Ducking ajustado: %1").arg(m_duckPresetCombo->currentText()));
+	}
 }
 
 void StreamManagerDockWidget::toggleAudioSourceMute(const QString &sourceName, QPushButton *btn,

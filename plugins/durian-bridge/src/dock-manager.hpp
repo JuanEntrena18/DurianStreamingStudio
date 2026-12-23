@@ -29,6 +29,8 @@ class OnboardingDialog;
 class OverlaysDockWidget;
 class PredictionDockWidget;
 class QuickActionsDockWidget;
+class ScreenDrawDockWidget;
+class SparkDockWidget;
 class StatsDockWidget;
 class StreamManagerDockWidget;
 class TransparentChatWindow;
@@ -57,6 +59,8 @@ public:
 private:
 	static void onToggleChatHotkey(void *data, obs_hotkey_id id, obs_hotkey_t *hotkey, bool pressed);
 	static void onClickThroughHotkey(void *data, obs_hotkey_id id, obs_hotkey_t *hotkey, bool pressed);
+	static void onToggleScreenDrawHotkey(void *data, obs_hotkey_id id, obs_hotkey_t *hotkey, bool pressed);
+	static void onClearScreenDrawHotkey(void *data, obs_hotkey_id id, obs_hotkey_t *hotkey, bool pressed);
 	static void onSaveHotkeys(obs_data_t *saveData, bool saving, void *data);
 	QString buildDockUrl(const QString &dockParam) const;
 
@@ -75,6 +79,8 @@ private:
 	OverlaysDockWidget *m_overlaysDock = nullptr;
 	VibeDockWidget *m_vibeDock = nullptr;
 	QuickActionsDockWidget *m_quickActionsDock = nullptr;
+	ScreenDrawDockWidget *m_screenDrawDock = nullptr;
+	SparkDockWidget *m_sparkDock = nullptr;
 	MultistreamDockWidget *m_multistreamDock = nullptr;
 	StatsDockWidget *m_statsDock = nullptr;
 	StreamManagerDockWidget *m_streamManagerDock = nullptr;
@@ -83,6 +89,8 @@ private:
 	QVector<QString> m_registeredDockIds;
 	obs_hotkey_id m_hotkeyToggleChat = OBS_INVALID_HOTKEY_ID;
 	obs_hotkey_id m_hotkeyClickThrough = OBS_INVALID_HOTKEY_ID;
+	obs_hotkey_id m_hotkeyToggleScreenDraw = OBS_INVALID_HOTKEY_ID;
+	obs_hotkey_id m_hotkeyClearScreenDraw = OBS_INVALID_HOTKEY_ID;
 };
 
 } // namespace durian

@@ -56,6 +56,8 @@ private:
 	void triggerTransition();
 	void toggleAudioSourceMute(const QString &sourceName, QPushButton *btn, const QString &activeLabel,
 				   const QString &mutedLabel);
+	void toggleAudioDucking();
+	void applyAudioDuckingPreset();
 	void flashStatus(const QString &msg, bool isAlert = false);
 	QString formatDuration(qint64 totalSeconds) const;
 
@@ -84,9 +86,12 @@ private:
 	QPushButton *m_transitionBtn = nullptr;
 	QPushButton *m_chatBtn = nullptr;
 
-	// Audio mute quick buttons
+	// Audio mute quick buttons & 1-click Audio Ducking
 	QPushButton *m_micBtn = nullptr;
 	QPushButton *m_desktopBtn = nullptr;
+	QPushButton *m_duckBtn = nullptr;
+	QComboBox *m_duckPresetCombo = nullptr;
+	bool m_duckingActive = false;
 	QString m_micSourceName;
 	QString m_desktopSourceName;
 

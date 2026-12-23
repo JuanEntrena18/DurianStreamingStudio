@@ -6,26 +6,36 @@
 
 #include "transparent-chat.hpp"
 #include "durian-api-client.hpp"
+#include "durian-ui-kit.hpp"
 #include "tts-engine.hpp"
 
 #include <obs.h>
 
 #include <QApplication>
 #include <QDateTime>
+#include <QDesktopServices>
+#include <QDialog>
 #include <QDir>
 #include <QFile>
+#include <QFileDialog>
 #include <QFont>
 #include <QFontMetrics>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMessageBox>
 #include <QMouseEvent>
 #include <QNetworkReply>
 #include <QPainter>
 #include <QPainterPath>
+#include <QProgressBar>
 #include <QScreen>
+#include <QScrollArea>
 #include <QStandardPaths>
+#include <QTabWidget>
+#include <QUrl>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -40,6 +50,286 @@ namespace durian {
 namespace {
 constexpr int kDurianClickThroughHotkeyId = 0xD041;
 constexpr int kMaxOverlayMessages = 35;
+
+class TtsVoiceManagerDialog : public QDialog {
+public:
+	explicit TtsVoiceManagerDialog(DurianTtsEngine *tts, QWidget *parent = nullptr) : QDialog(parent), m_tts(tts)
+	{
+		setWindowTitle("Durian OBS — Gestor de voces TTS");
+		setMinimumSize(660, 500);
+		resize(700, 540);
+		setStyleSheet(
+			ui::consoleBaseStyleSheet() +
+			"QDialog { background: #111216; color: #ECEEF2; }"
+			"QFrame#voiceRow { background: #181A20; border: 1px solid #262933; border-radius: 6px; }"
+			"QFrame#voiceRowActive { background: #1E212B; border: 1px solid #D4A72C; border-radius: 6px; }"
+			"QProgressBar { background: #111216; border: 1px solid #262933; border-radius: 4px; "
+			"  height: 16px; text-align: center; color: #ECEEF2; font-size: 11px; }"
+			"QProgressBar::chunk { background: #D4A72C; border-radius: 3px; }");
+
+		auto *root = new QVBoxLayout(this);
+		root->setContentsMargins(16, 14, 16, 14);
+		root->setSpacing(10);
+
+		// Header
+		auto *hdr = new QHBoxLayout();
+		auto *titleCol = new QVBoxLayout();
+		titleCol->setSpacing(2);
+		auto *title = new QLabel("Voces de lectura (TTS)", this);
+		title->setStyleSheet("font-size: 16px; font-weight: 700; color: #ECEEF2;");
+		auto *sub = new QLabel(
+			"Instala voces neuronales de Piper en 1 clic, importa tu propio modelo .onnx o elige una voz de Windows.",
+			this);
+		sub->setObjectName("mutedText");
+		sub->setWordWrap(true);
+		titleCol->addWidget(title);
+		titleCol->addWidget(sub);
+		hdr->addLayout(titleCol, 1);
+
+		auto *importBtn = new QPushButton("Importar .onnx", this);
+		importBtn->setObjectName("btnAccent");
+		importBtn->setMinimumHeight(34);
+		connect(importBtn, &QPushButton::clicked, this, &TtsVoiceManagerDialog::onImportCustomVoice);
+		hdr->addWidget(importBtn);
+
+		auto *folderBtn = new QPushButton("Carpeta", this);
+		folderBtn->setObjectName("btnQuiet");
+		folderBtn->setMinimumHeight(34);
+		connect(folderBtn, &QPushButton::clicked, this, [this]() {
+			if (!m_tts) return;
+			QDir().mkpath(m_tts->customVoicesDir());
+			QDesktopServices::openUrl(QUrl::fromLocalFile(m_tts->customVoicesDir()));
+		});
+		hdr->addWidget(folderBtn);
+		root->addLayout(hdr);
+
+		// Progress strip (shown during HuggingFace downloads)
+		m_progressWrap = new QWidget(this);
+		auto *pLay = new QVBoxLayout(m_progressWrap);
+		pLay->setContentsMargins(0, 0, 0, 0);
+		pLay->setSpacing(4);
+		m_progressLabel = new QLabel("Descargando...", m_progressWrap);
+		m_progressLabel->setObjectName("mutedText");
+		m_progressBar = new QProgressBar(m_progressWrap);
+		m_progressBar->setRange(0, 100);
+		pLay->addWidget(m_progressLabel);
+		pLay->addWidget(m_progressBar);
+		m_progressWrap->hide();
+		root->addWidget(m_progressWrap);
+
+		// Tabs: Catálogo Piper | Mis voces y Windows
+		m_tabs = new QTabWidget(this);
+		m_tabs->setDocumentMode(true);
+
+		auto makeScrollTab = [this](QVBoxLayout **outLay) {
+			auto *scroll = new QScrollArea(m_tabs);
+			scroll->setWidgetResizable(true);
+			scroll->setFrameShape(QFrame::NoFrame);
+			auto *inner = new QWidget(scroll);
+			inner->setProperty("durianRoot", true);
+			auto *lay = new QVBoxLayout(inner);
+			lay->setContentsMargins(4, 8, 8, 8);
+			lay->setSpacing(8);
+			scroll->setWidget(inner);
+			*outLay = lay;
+			return scroll;
+		};
+
+		m_tabs->addTab(makeScrollTab(&m_catalogLay), "Catálogo Piper Neural (Instalar)");
+		m_tabs->addTab(makeScrollTab(&m_installedLay), "Instaladas, Propias y Windows");
+		root->addWidget(m_tabs, 1);
+
+		// Footer
+		auto *foot = new QHBoxLayout();
+		m_statusLbl = new QLabel("", this);
+		m_statusLbl->setObjectName("mutedText");
+		foot->addWidget(m_statusLbl, 1);
+
+		auto *closeBtn = new QPushButton("Listo", this);
+		closeBtn->setObjectName("btnAccent");
+		closeBtn->setMinimumHeight(34);
+		closeBtn->setMinimumWidth(100);
+		connect(closeBtn, &QPushButton::clicked, this, &QDialog::accept);
+		foot->addWidget(closeBtn);
+		root->addLayout(foot);
+
+		if (m_tts) {
+			connect(m_tts, &DurianTtsEngine::downloadProgress, this,
+				[this](const QString &, int pct, const QString &stage) {
+					m_progressWrap->show();
+					m_progressLabel->setText(stage);
+					m_progressBar->setValue(pct);
+				});
+			connect(m_tts, &DurianTtsEngine::downloadFinished, this,
+				[this](const QString &, bool ok, const QString &msg) {
+					m_progressWrap->hide();
+					m_statusLbl->setText(msg);
+					m_statusLbl->setStyleSheet(ok ? "color: #2EB67D; font-weight: 600;"
+								      : "color: #E5484D; font-weight: 600;");
+					rebuildLists();
+				});
+			connect(m_tts, &DurianTtsEngine::voicesChanged, this, &TtsVoiceManagerDialog::rebuildLists);
+		}
+
+		rebuildLists();
+	}
+
+private:
+	static void clearLayout(QVBoxLayout *lay)
+	{
+		if (!lay) return;
+		while (QLayoutItem *it = lay->takeAt(0)) {
+			if (QWidget *w = it->widget()) w->deleteLater();
+			delete it;
+		}
+	}
+
+	void onImportCustomVoice()
+	{
+		if (!m_tts) return;
+		const QString onnxPath = QFileDialog::getOpenFileName(
+			this, "Seleccionar modelo de voz Piper (.onnx)", QString(), "Modelos Piper (*.onnx)");
+		if (onnxPath.isEmpty()) return;
+
+		QString err;
+		QString createdId;
+		if (m_tts->importCustomOnnxVoice(onnxPath, QString(), &err, &createdId)) {
+			m_statusLbl->setText("Voz personalizada importada y activada");
+			m_statusLbl->setStyleSheet("color: #2EB67D; font-weight: 600;");
+			rebuildLists();
+		} else {
+			QMessageBox::warning(this, "Error al importar voz", err);
+		}
+	}
+
+	void rebuildLists()
+	{
+		if (!m_tts) return;
+		clearLayout(m_catalogLay);
+		clearLayout(m_installedLay);
+
+		const QString activeId = m_tts->voiceId();
+
+		// 1. Piper Catalog tab
+		for (const TtsVoiceInfo &v : m_tts->catalogVoices()) {
+			auto *card = new QFrame(this);
+			card->setObjectName(v.id == activeId ? "voiceRowActive" : "voiceRow");
+			auto *row = new QHBoxLayout(card);
+			row->setContentsMargins(12, 9, 12, 9);
+			row->setSpacing(10);
+
+			auto *langPill = new QLabel(v.language, card);
+			langPill->setObjectName("pillWarn");
+			langPill->setFixedWidth(54);
+			langPill->setAlignment(Qt::AlignCenter);
+			row->addWidget(langPill);
+
+			auto *infoCol = new QVBoxLayout();
+			infoCol->setSpacing(2);
+			auto *nameLbl = new QLabel(v.displayName, card);
+			nameLbl->setObjectName("dockTitle");
+			auto *metaLbl = new QLabel(
+				v.installed ? QString("Instalada · %1").arg(v.sizeHint)
+					    : QString("Disponible en HuggingFace · %1").arg(v.sizeHint),
+				card);
+			metaLbl->setObjectName("mutedText");
+			infoCol->addWidget(nameLbl);
+			infoCol->addWidget(metaLbl);
+			row->addLayout(infoCol, 1);
+
+			if (v.installed) {
+				auto *useBtn = new QPushButton(v.id == activeId ? "Activa" : "Usar", card);
+				useBtn->setObjectName(v.id == activeId ? "btnAccent" : "btnQuiet");
+				useBtn->setMinimumHeight(30);
+				connect(useBtn, &QPushButton::clicked, this, [this, id = v.id]() {
+					m_tts->setVoiceId(id);
+					emit m_tts->voicesChanged();
+					m_statusLbl->setText("Voz seleccionada");
+				});
+				row->addWidget(useBtn);
+
+				auto *testBtn = new QPushButton("Probar", card);
+				testBtn->setMinimumHeight(30);
+				connect(testBtn, &QPushButton::clicked, this, [this, id = v.id]() {
+					m_tts->setVoiceId(id);
+					m_tts->speakDirect("Hola, así suena esta voz neuronal en Durian OBS.");
+				});
+				row->addWidget(testBtn);
+			} else {
+				auto *dlBtn = new QPushButton("Instalar", card);
+				dlBtn->setObjectName("btnAccent");
+				dlBtn->setMinimumHeight(30);
+				connect(dlBtn, &QPushButton::clicked, this, [this, id = v.id]() {
+					m_progressWrap->show();
+					m_progressBar->setValue(0);
+					m_tts->installCatalogVoice(id);
+				});
+				row->addWidget(dlBtn);
+			}
+			m_catalogLay->addWidget(card);
+		}
+		m_catalogLay->addStretch(1);
+
+		// 2. Installed + Custom + Windows SAPI5 tab
+		for (const TtsVoiceInfo &v : m_tts->availableVoices()) {
+			auto *card = new QFrame(this);
+			card->setObjectName(v.id == activeId ? "voiceRowActive" : "voiceRow");
+			auto *row = new QHBoxLayout(card);
+			row->setContentsMargins(12, 9, 12, 9);
+			row->setSpacing(10);
+
+			auto *tag = new QLabel(v.kind == "custom" ? "PROPIA"
+					       : (v.kind == "piper" ? "PIPER" : "WIN"),
+					       card);
+			tag->setObjectName(v.kind == "sapi" ? "pillIdle" : "pillOk");
+			tag->setFixedWidth(58);
+			tag->setAlignment(Qt::AlignCenter);
+			row->addWidget(tag);
+
+			auto *nameLbl = new QLabel(v.displayName, card);
+			nameLbl->setObjectName("dockTitle");
+			row->addWidget(nameLbl, 1);
+
+			auto *useBtn = new QPushButton(v.id == activeId ? "Activa" : "Usar", card);
+			useBtn->setObjectName(v.id == activeId ? "btnAccent" : "btnQuiet");
+			useBtn->setMinimumHeight(30);
+			connect(useBtn, &QPushButton::clicked, this, [this, id = v.id]() {
+				m_tts->setVoiceId(id);
+				emit m_tts->voicesChanged();
+			});
+			row->addWidget(useBtn);
+
+			auto *testBtn = new QPushButton("Probar", card);
+			testBtn->setMinimumHeight(30);
+			connect(testBtn, &QPushButton::clicked, this, [this, id = v.id]() {
+				m_tts->setVoiceId(id);
+				m_tts->speakDirect("Hola, prueba de voz en Durian Streaming Studio.");
+			});
+			row->addWidget(testBtn);
+
+			if (v.kind == "custom" || v.kind == "piper") {
+				auto *delBtn = new QPushButton("Borrar", card);
+				delBtn->setObjectName("btnQuiet");
+				delBtn->setMinimumHeight(30);
+				connect(delBtn, &QPushButton::clicked, this, [this, id = v.id]() {
+					m_tts->removeVoice(id);
+				});
+				row->addWidget(delBtn);
+			}
+			m_installedLay->addWidget(card);
+		}
+		m_installedLay->addStretch(1);
+	}
+
+	DurianTtsEngine *m_tts = nullptr;
+	QTabWidget *m_tabs = nullptr;
+	QVBoxLayout *m_catalogLay = nullptr;
+	QVBoxLayout *m_installedLay = nullptr;
+	QWidget *m_progressWrap = nullptr;
+	QLabel *m_progressLabel = nullptr;
+	QProgressBar *m_progressBar = nullptr;
+	QLabel *m_statusLbl = nullptr;
+};
 } // namespace
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -328,61 +618,141 @@ TransparentChatWindow::TransparentChatWindow(DurianApiClient *api, QWidget *pare
 	setWindowTitle("Durian · Chat Transparente");
 	setWindowFlags(Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::Tool);
 	setAttribute(Qt::WA_TranslucentBackground, true);
-	setMinimumSize(300, 240);
-	resize(420, 560);
+	setMinimumSize(380, 280);
+	resize(460, 600);
 
 	auto *rootLayout = new QVBoxLayout(this);
 	rootLayout->setContentsMargins(0, 0, 0, 0);
 	rootLayout->setSpacing(0);
 
-	// Compact single Edit-Mode toolbar (auto-hides completely in Game Mode / Click-Through!)
+	m_tts = new DurianTtsEngine(m_api, this);
+
+	// ── PRIMARY EDIT DECK: spacious 46px bar with large, comfortable 34px buttons ──
+	// (Auto-hides 100% in Game Mode / Click-Through!)
 	m_toolbar = new QWidget(this);
-	m_toolbar->setFixedHeight(34);
-	m_toolbar->setStyleSheet(
-		"QWidget#durianBar { background: rgba(17, 18, 22, 236); border: 1px solid rgba(212, 167, 44, 140); "
-		"border-top-left-radius: 6px; border-top-right-radius: 6px; }"
-		"QComboBox { background: #181A20; color: #ECEEF2; border: 1px solid #2A2E3A; "
-		"border-radius: 4px; padding: 1px 5px; font-size: 10px; font-weight: 600; }"
-		"QComboBox QAbstractItemView { background: #181A20; color: #ECEEF2; selection-background-color: #D4A72C; selection-color: #111216; }"
-		"QPushButton { background: #181A20; color: #ECEEF2; border: 1px solid #2A2E3A; "
-		"border-radius: 4px; font-size: 10px; font-weight: 600; padding: 2px 6px; }"
-		"QPushButton:hover { background: #20232B; border-color: #D4A72C; }");
+	m_toolbar->setFixedHeight(46);
 	m_toolbar->setObjectName("durianBar");
+	m_toolbar->setStyleSheet(
+		"QWidget#durianBar { background: rgba(17, 18, 22, 242); border: 1px solid rgba(212, 167, 44, 170); "
+		"  border-top-left-radius: 8px; border-top-right-radius: 8px; }"
+		"QPushButton { background: #1E212A; color: #ECEEF2; border: 1px solid #2E3342; "
+		"  border-radius: 6px; font-size: 12px; font-weight: 700; padding: 0 11px; min-height: 32px; }"
+		"QPushButton:hover { background: #262A36; border-color: #D4A72C; }"
+		"QPushButton#btnTtsActive { background: #D4A72C; border-color: #E2B944; color: #111216; }"
+		"QPushButton#btnGameMode { background: rgba(46, 182, 125, 48); border-color: #2EB67D; color: #D1FAE5; }"
+		"QPushButton#btnGameMode:hover { background: rgba(46, 182, 125, 85); }"
+		"QPushButton#btnClose { background: rgba(229, 72, 77, 48); border-color: #E5484D; color: #FFD8D9; "
+		"  padding: 0px; min-width: 32px; max-width: 32px; }");
 
 	auto *barLayout = new QHBoxLayout(m_toolbar);
-	barLayout->setContentsMargins(6, 3, 6, 3);
-	barLayout->setSpacing(4);
+	barLayout->setContentsMargins(8, 6, 8, 6);
+	barLayout->setSpacing(6);
 
-	m_styleCombo = new QComboBox(m_toolbar);
+	m_ttsBtn = new QPushButton("TTS", m_toolbar);
+	m_ttsBtn->setCheckable(true);
+	m_ttsBtn->setIcon(ui::svgIcon(ui::icons::kSpeakerOn, QColor("#ECEEF2"), 15));
+	m_ttsBtn->setToolTip("Activar o desactivar lectura por voz (TTS) del chat");
+	connect(m_ttsBtn, &QPushButton::toggled, this, [this](bool on) {
+		m_ttsEnabled = on;
+		m_tts->setEnabled(on);
+		ui::setWidgetRole(m_ttsBtn, on ? QStringLiteral("btnTtsActive") : QString());
+		m_ttsBtn->setIcon(ui::svgIcon(on ? ui::icons::kSpeakerOn : ui::icons::kSpeakerOff,
+					      on ? QColor("#111216") : QColor("#ECEEF2"), 15));
+		saveSettings();
+	});
+	barLayout->addWidget(m_ttsBtn);
+
+	m_ttsCfgBtn = new QPushButton("Ajustes", m_toolbar);
+	m_ttsCfgBtn->setCheckable(true);
+	m_ttsCfgBtn->setIcon(ui::svgIcon(ui::icons::kSliders, QColor("#ECEEF2"), 15));
+	m_ttsCfgBtn->setToolTip("Mostrar u ocultar opciones de estilo, tamaño y voces TTS");
+	connect(m_ttsCfgBtn, &QPushButton::toggled, this, [this](bool on) {
+		m_ttsPanelOpen = on;
+		updateEditChrome();
+	});
+	barLayout->addWidget(m_ttsCfgBtn);
+
+	auto *testBtn = new QPushButton("Prueba", m_toolbar);
+	testBtn->setIcon(ui::svgIcon(ui::icons::kChat, QColor("#ECEEF2"), 14));
+	testBtn->setToolTip("Insertar un mensaje de prueba (y leerlo si TTS está activo)");
+	connect(testBtn, &QPushButton::clicked, this, &TransparentChatWindow::addSampleMessage);
+	barLayout->addWidget(testBtn);
+
+	barLayout->addStretch(1);
+
+	auto *lockBtn = new QPushButton("Modo Juego", m_toolbar);
+	lockBtn->setObjectName("btnGameMode");
+	lockBtn->setIcon(ui::svgIcon(ui::icons::kShield, QColor("#D1FAE5"), 15));
+	lockBtn->setToolTip("Ocultar controles y dejar pasar clics al juego (Ctrl+Shift+T para volver)");
+	connect(lockBtn, &QPushButton::clicked, this, &TransparentChatWindow::toggleClickThrough);
+	barLayout->addWidget(lockBtn);
+
+	auto *closeBtn = new QPushButton(m_toolbar);
+	closeBtn->setObjectName("btnClose");
+	closeBtn->setIcon(ui::svgIcon(ui::icons::kClose, QColor("#FFD8D9"), 15));
+	closeBtn->setToolTip("Cerrar chat transparente");
+	connect(closeBtn, &QPushButton::clicked, this, &TransparentChatWindow::closeChat);
+	barLayout->addWidget(closeBtn);
+
+	rootLayout->addWidget(m_toolbar);
+
+	// ── COLLAPSIBLE APPEARANCE + TTS DRAWER (auto-hides in Game Mode!) ──
+	m_ttsPanel = new QWidget(this);
+	m_ttsPanel->setObjectName("durianTtsBar");
+	m_ttsPanel->setStyleSheet(
+		"QWidget#durianTtsBar { background: rgba(21, 23, 29, 245); border-left: 1px solid #2A2E3A; "
+		"  border-right: 1px solid #2A2E3A; border-bottom: 2px solid #D4A72C; }"
+		"QLabel#secLabel { color: #D4A72C; font-size: 11px; font-weight: 700; }"
+		"QLabel { color: #B4BAC7; font-size: 11px; font-weight: 600; }"
+		"QComboBox { background: #111216; color: #ECEEF2; border: 1px solid #2E3342; border-radius: 5px; "
+		"  padding: 4px 8px; min-height: 24px; font-size: 12px; font-weight: 600; }"
+		"QComboBox QAbstractItemView { background: #181A20; color: #ECEEF2; "
+		"  selection-background-color: #D4A72C; selection-color: #111216; }"
+		"QCheckBox { color: #D5D9E2; font-size: 11px; font-weight: 600; spacing: 6px; }"
+		"QPushButton { background: #1E212A; color: #ECEEF2; border: 1px solid #2E3342; border-radius: 5px; "
+		"  font-size: 12px; font-weight: 700; padding: 5px 10px; min-height: 22px; }"
+		"QPushButton:hover { border-color: #D4A72C; background: #262A36; }"
+		"QPushButton#btnAccentSmall { background: #D4A72C; border-color: #E2B944; color: #111216; }"
+		"QPushButton#btnAccentSmall:hover { background: #E2B944; }");
+
+	auto *drawerLay = new QVBoxLayout(m_ttsPanel);
+	drawerLay->setContentsMargins(12, 10, 12, 10);
+	drawerLay->setSpacing(8);
+
+	// Section 1: Apariencia del Chat
+	auto *appTitle = new QLabel("Apariencia del chat", m_ttsPanel);
+	appTitle->setObjectName("secLabel");
+	drawerLay->addWidget(appTitle);
+
+	auto *appRow1 = new QHBoxLayout();
+	appRow1->setSpacing(6);
+	m_styleCombo = new QComboBox(m_ttsPanel);
 	m_styleCombo->addItem("Solo Texto Pro", static_cast<int>(ChatVisualStyle::TextPro));
 	m_styleCombo->addItem("Tarjetas Cristal", static_cast<int>(ChatVisualStyle::GlassCards));
 	m_styleCombo->addItem("Compacto", static_cast<int>(ChatVisualStyle::Compact));
-	m_styleCombo->setToolTip("Estilo visual del chat");
 	connect(m_styleCombo, &QComboBox::currentIndexChanged, this, [this](int idx) {
 		m_style = static_cast<ChatVisualStyle>(m_styleCombo->itemData(idx).toInt());
 		m_canvas->setVisualStyle(m_style);
 		saveSettings();
 	});
-	barLayout->addWidget(m_styleCombo);
+	appRow1->addWidget(m_styleCombo, 1);
 
-	m_fontCombo = new QComboBox(m_toolbar);
+	m_fontCombo = new QComboBox(m_ttsPanel);
 	for (int sz : {12, 13, 14, 16, 18, 20, 22}) {
 		m_fontCombo->addItem(QString("%1px").arg(sz), sz);
 	}
-	m_fontCombo->setToolTip("Tamaño de texto");
 	connect(m_fontCombo, &QComboBox::currentIndexChanged, this, [this](int idx) {
 		m_fontSizePx = m_fontCombo->itemData(idx).toInt();
 		m_canvas->setFontSizePx(m_fontSizePx);
 		saveSettings();
 	});
-	barLayout->addWidget(m_fontCombo);
+	appRow1->addWidget(m_fontCombo);
 
-	m_fadeCombo = new QComboBox(m_toolbar);
+	m_fadeCombo = new QComboBox(m_ttsPanel);
 	m_fadeCombo->addItem("15s", 15);
 	m_fadeCombo->addItem("30s", 30);
 	m_fadeCombo->addItem("60s", 60);
 	m_fadeCombo->addItem("Fijo", 0);
-	m_fadeCombo->setToolTip("Auto-ocultar mensajes tras inactividad");
 	connect(m_fadeCombo, &QComboBox::currentIndexChanged, this, [this](int idx) {
 		m_fadeSeconds = m_fadeCombo->itemData(idx).toInt();
 		m_canvas->setFadeSeconds(m_fadeSeconds);
@@ -393,109 +763,67 @@ TransparentChatWindow::TransparentChatWindow(DurianApiClient *api, QWidget *pare
 		}
 		saveSettings();
 	});
-	barLayout->addWidget(m_fadeCombo);
+	appRow1->addWidget(m_fadeCombo);
+	drawerLay->addLayout(appRow1);
 
-	m_opacitySlider = new QSlider(Qt::Horizontal, m_toolbar);
+	auto *appRow2 = new QHBoxLayout();
+	appRow2->setSpacing(8);
+	appRow2->addWidget(new QLabel("Fondo", m_ttsPanel));
+	m_opacitySlider = new QSlider(Qt::Horizontal, m_ttsPanel);
 	m_opacitySlider->setRange(0, 95);
 	m_opacitySlider->setValue(m_cardOpacity);
-	m_opacitySlider->setFixedWidth(48);
-	m_opacitySlider->setToolTip("Opacidad de fondo de tarjetas (el texto siempre al 100%)");
 	connect(m_opacitySlider, &QSlider::valueChanged, this, [this](int val) {
 		m_cardOpacity = val;
 		m_canvas->setCardOpacity(val);
 		saveSettings();
 	});
-	barLayout->addWidget(m_opacitySlider);
+	appRow2->addWidget(m_opacitySlider, 1);
 
-	m_tts = new DurianTtsEngine(m_api, this);
-
-	m_eventsBtn = new QPushButton("🔔", m_toolbar);
+	m_eventsBtn = new QPushButton("Alertas en chat", m_ttsPanel);
 	m_eventsBtn->setCheckable(true);
 	m_eventsBtn->setChecked(true);
-	m_eventsBtn->setFixedSize(24, 22);
-	m_eventsBtn->setToolTip("Mostrar eventos (Follows, Subs, Raids, Super Chats)");
 	connect(m_eventsBtn, &QPushButton::toggled, this, [this](bool on) {
 		m_showEvents = on;
-		m_eventsBtn->setStyleSheet(on ? "background: rgba(212,167,44,65); border-color: #D4A72C; color: #F7E19C;" : "");
+		m_eventsBtn->setStyleSheet(on ? "background: rgba(212,167,44,55); border-color: #D4A72C; color: #F7E19C;" : "");
 		saveSettings();
 	});
-	barLayout->addWidget(m_eventsBtn);
+	appRow2->addWidget(m_eventsBtn);
+	drawerLay->addLayout(appRow2);
 
-	m_ttsBtn = new QPushButton("TTS", m_toolbar);
-	m_ttsBtn->setCheckable(true);
-	m_ttsBtn->setFixedHeight(22);
-	m_ttsBtn->setToolTip("Activar / desactivar lectura por voz (TTS) del chat");
-	connect(m_ttsBtn, &QPushButton::toggled, this, [this](bool on) {
-		m_ttsEnabled = on;
-		m_tts->setEnabled(on);
-		m_ttsBtn->setStyleSheet(on ? "background: #D4A72C; border-color: #E2B944; color: #111216; font-weight: 800;" : "");
-		saveSettings();
-	});
-	barLayout->addWidget(m_ttsBtn);
+	auto *sep = new QFrame(m_ttsPanel);
+	sep->setFrameShape(QFrame::HLine);
+	sep->setStyleSheet("background: #262933; max-height: 1px; border: none;");
+	drawerLay->addWidget(sep);
 
-	m_ttsCfgBtn = new QPushButton("⚙", m_toolbar);
-	m_ttsCfgBtn->setCheckable(true);
-	m_ttsCfgBtn->setFixedSize(22, 22);
-	m_ttsCfgBtn->setToolTip("Opciones de voz TTS (Piper Neural, volumen, velocidad, filtros)");
-	connect(m_ttsCfgBtn, &QPushButton::toggled, this, [this](bool on) {
-		m_ttsPanelOpen = on;
-		updateEditChrome();
-	});
-	barLayout->addWidget(m_ttsCfgBtn);
-
-	auto *testBtn = new QPushButton("+", m_toolbar);
-	testBtn->setFixedSize(22, 22);
-	testBtn->setToolTip("Insertar mensaje de prueba para ver el estilo");
-	connect(testBtn, &QPushButton::clicked, this, &TransparentChatWindow::addSampleMessage);
-	barLayout->addWidget(testBtn);
-
-	auto *lockBtn = new QPushButton("🔒", m_toolbar);
-	lockBtn->setFixedSize(24, 22);
-	lockBtn->setToolTip("Entrar en Modo Juego Click-Through (Ctrl+Shift+T para volver)");
-	lockBtn->setStyleSheet("background: rgba(46,182,125,55); color: #C8F5E1; border-color: #2EB67D;");
-	connect(lockBtn, &QPushButton::clicked, this, &TransparentChatWindow::toggleClickThrough);
-	barLayout->addWidget(lockBtn);
-
-	auto *closeBtn = new QPushButton("✕", m_toolbar);
-	closeBtn->setFixedSize(22, 22);
-	closeBtn->setToolTip("Cerrar chat transparente");
-	closeBtn->setStyleSheet("background: rgba(229,72,77,55); color: #FFD8D9; border-color: #E5484D;");
-	connect(closeBtn, &QPushButton::clicked, this, &TransparentChatWindow::closeChat);
-	barLayout->addWidget(closeBtn);
-
-	rootLayout->addWidget(m_toolbar);
-
-	// Collapsible TTS options strip (auto-hides in Game Mode / Click-Through!)
-	m_ttsPanel = new QWidget(this);
-	m_ttsPanel->setObjectName("durianTtsBar");
-	m_ttsPanel->setStyleSheet(
-		"QWidget#durianTtsBar { background: rgba(24, 26, 32, 240); border-left: 1px solid #262933; "
-		"  border-right: 1px solid #262933; border-bottom: 1px solid #D4A72C; }"
-		"QComboBox { background: #111216; color: #ECEEF2; border: 1px solid #2A2E3A; border-radius: 4px; "
-		"  padding: 2px 5px; font-size: 10px; font-weight: 600; }"
-		"QComboBox QAbstractItemView { background: #181A20; color: #ECEEF2; selection-background-color: #D4A72C; selection-color: #111216; }"
-		"QCheckBox { color: #C5C9D3; font-size: 10px; spacing: 4px; }"
-		"QLabel { color: #8E94A3; font-size: 10px; font-weight: 600; }"
-		"QPushButton { background: #111216; color: #ECEEF2; border: 1px solid #2A2E3A; border-radius: 4px; "
-		"  font-size: 10px; font-weight: 600; padding: 2px 7px; }"
-		"QPushButton:hover { border-color: #D4A72C; }");
-	auto *ttsLay = new QVBoxLayout(m_ttsPanel);
-	ttsLay->setContentsMargins(8, 6, 8, 6);
-	ttsLay->setSpacing(5);
+	// Section 2: Lectura por Voz (TTS)
+	auto *ttsTitle = new QLabel("Lectura por voz (Piper Neural + Propias + Windows)", m_ttsPanel);
+	ttsTitle->setObjectName("secLabel");
+	drawerLay->addWidget(ttsTitle);
 
 	auto *ttsRow1 = new QHBoxLayout();
-	ttsRow1->setSpacing(5);
+	ttsRow1->setSpacing(6);
 	m_ttsVoiceCombo = new QComboBox(m_ttsPanel);
-	m_ttsVoiceCombo->addItem("Piper Neural (ES)", static_cast<int>(TtsVoiceMode::PiperEs));
-	m_ttsVoiceCombo->addItem("Piper Neural (EN)", static_cast<int>(TtsVoiceMode::PiperEn));
-	m_ttsVoiceCombo->addItem("Sistema (Windows)", static_cast<int>(TtsVoiceMode::SystemVoice));
 	connect(m_ttsVoiceCombo, &QComboBox::currentIndexChanged, this, [this](int idx) {
-		m_ttsVoiceMode = m_ttsVoiceCombo->itemData(idx).toInt();
-		m_tts->setVoiceMode(static_cast<TtsVoiceMode>(m_ttsVoiceMode));
-		saveSettings();
+		if (idx < 0) return;
+		const QString id = m_ttsVoiceCombo->itemData(idx).toString();
+		if (!id.isEmpty()) {
+			m_ttsVoiceId = id;
+			m_tts->setVoiceId(id);
+			saveSettings();
+		}
 	});
 	ttsRow1->addWidget(m_ttsVoiceCombo, 1);
 
+	auto *manageVoicesBtn = new QPushButton("Voces...", m_ttsPanel);
+	manageVoicesBtn->setObjectName("btnAccentSmall");
+	manageVoicesBtn->setToolTip("Instalar voces Piper del catálogo o importar tu propia voz .onnx");
+	connect(manageVoicesBtn, &QPushButton::clicked, this, &TransparentChatWindow::openVoiceManagerDialog);
+	ttsRow1->addWidget(manageVoicesBtn);
+	drawerLay->addLayout(ttsRow1);
+
+	auto *ttsRow2 = new QHBoxLayout();
+	ttsRow2->setSpacing(8);
+	ttsRow2->addWidget(new QLabel("Vel.", m_ttsPanel));
 	m_ttsRateCombo = new QComboBox(m_ttsPanel);
 	m_ttsRateCombo->addItem("0.85x", 0.85);
 	m_ttsRateCombo->addItem("1.0x", 1.0);
@@ -507,32 +835,34 @@ TransparentChatWindow::TransparentChatWindow(DurianApiClient *api, QWidget *pare
 		m_tts->setRate(m_ttsRate);
 		saveSettings();
 	});
-	ttsRow1->addWidget(m_ttsRateCombo);
+	ttsRow2->addWidget(m_ttsRateCombo);
 
-	auto *volLbl = new QLabel("Vol", m_ttsPanel);
-	ttsRow1->addWidget(volLbl);
+	ttsRow2->addWidget(new QLabel("Vol.", m_ttsPanel));
 	m_ttsVolSlider = new QSlider(Qt::Horizontal, m_ttsPanel);
 	m_ttsVolSlider->setRange(0, 100);
 	m_ttsVolSlider->setValue(m_ttsVolume);
-	m_ttsVolSlider->setFixedWidth(56);
+	m_ttsVolPctLabel = new QLabel(QString("%1%").arg(m_ttsVolume), m_ttsPanel);
+	m_ttsVolPctLabel->setFixedWidth(34);
 	connect(m_ttsVolSlider, &QSlider::valueChanged, this, [this](int v) {
 		m_ttsVolume = v;
+		m_ttsVolPctLabel->setText(QString("%1%").arg(v));
 		m_tts->setVolumePercent(v);
 		saveSettings();
 	});
-	ttsRow1->addWidget(m_ttsVolSlider);
-	ttsLay->addLayout(ttsRow1);
+	ttsRow2->addWidget(m_ttsVolSlider, 1);
+	ttsRow2->addWidget(m_ttsVolPctLabel);
+	drawerLay->addLayout(ttsRow2);
 
-	auto *ttsRow2 = new QHBoxLayout();
-	ttsRow2->setSpacing(6);
-	m_ttsAuthorChk = new QCheckBox("Leer nombre", m_ttsPanel);
+	auto *ttsRow3 = new QHBoxLayout();
+	ttsRow3->setSpacing(8);
+	m_ttsAuthorChk = new QCheckBox("Leer autor", m_ttsPanel);
 	m_ttsAuthorChk->setChecked(true);
 	connect(m_ttsAuthorChk, &QCheckBox::toggled, this, [this](bool on) {
 		m_ttsReadAuthor = on;
 		m_tts->setReadAuthor(on);
 		saveSettings();
 	});
-	ttsRow2->addWidget(m_ttsAuthorChk);
+	ttsRow3->addWidget(m_ttsAuthorChk);
 
 	m_ttsEventsChk = new QCheckBox("Eventos", m_ttsPanel);
 	m_ttsEventsChk->setChecked(true);
@@ -541,7 +871,7 @@ TransparentChatWindow::TransparentChatWindow(DurianApiClient *api, QWidget *pare
 		m_tts->setReadEvents(on);
 		saveSettings();
 	});
-	ttsRow2->addWidget(m_ttsEventsChk);
+	ttsRow3->addWidget(m_ttsEventsChk);
 
 	m_ttsIgnoreCmdChk = new QCheckBox("Sin !cmd", m_ttsPanel);
 	m_ttsIgnoreCmdChk->setChecked(true);
@@ -550,19 +880,36 @@ TransparentChatWindow::TransparentChatWindow(DurianApiClient *api, QWidget *pare
 		m_tts->setIgnoreCommands(on);
 		saveSettings();
 	});
-	ttsRow2->addWidget(m_ttsIgnoreCmdChk);
-	ttsRow2->addStretch(1);
+	ttsRow3->addWidget(m_ttsIgnoreCmdChk);
+	ttsRow3->addStretch(1);
 
-	auto *ttsTestBtn = new QPushButton("Probar", m_ttsPanel);
+	auto *ttsTestBtn = new QPushButton("Probar voz", m_ttsPanel);
 	connect(ttsTestBtn, &QPushButton::clicked, this, [this]() {
 		m_tts->speakDirect("Hola, la lectura por voz de Durian Streaming Studio está activa.");
 	});
-	ttsRow2->addWidget(ttsTestBtn);
+	ttsRow3->addWidget(ttsTestBtn);
 
 	auto *ttsStopBtn = new QPushButton("Silenciar", m_ttsPanel);
 	connect(ttsStopBtn, &QPushButton::clicked, this, [this]() { m_tts->stopAndClear(); });
-	ttsRow2->addWidget(ttsStopBtn);
-	ttsLay->addLayout(ttsRow2);
+	ttsRow3->addWidget(ttsStopBtn);
+	drawerLay->addLayout(ttsRow3);
+
+	m_ttsStatusLabel = new QLabel("Listo · Pulsa 'Voces...' para instalar más voces Piper o añadir un .onnx", m_ttsPanel);
+	m_ttsStatusLabel->setStyleSheet("color: #8E94A3; font-size: 11px;");
+	m_ttsStatusLabel->setWordWrap(true);
+	drawerLay->addWidget(m_ttsStatusLabel);
+
+	connect(m_tts, &DurianTtsEngine::voicesChanged, this, &TransparentChatWindow::refreshVoiceCombo);
+	connect(m_tts, &DurianTtsEngine::statusMessage, this, [this](const QString &msg, bool isErr) {
+		if (!m_ttsStatusLabel) return;
+		m_ttsStatusLabel->setText(msg);
+		m_ttsStatusLabel->setStyleSheet(isErr ? "color: #FCA5A5; font-size: 11px; font-weight: 600;"
+						      : "color: #8E94A3; font-size: 11px;");
+	});
+	connect(m_tts, &DurianTtsEngine::speakingChanged, this, [this](bool speaking) {
+		if (!m_ttsBtn) return;
+		m_ttsBtn->setText(speaking ? "TTS ●" : "TTS");
+	});
 
 	m_ttsPanel->hide();
 	rootLayout->addWidget(m_ttsPanel);
@@ -644,7 +991,14 @@ void TransparentChatWindow::loadSettings()
 			m_fadeSeconds = std::max(0, o.value("fadeSeconds").toInt(30));
 			m_showEvents = o.value("showEvents").toBool(true);
 			m_ttsEnabled = o.value("ttsEnabled").toBool(false);
-			m_ttsVoiceMode = std::clamp(o.value("ttsVoiceMode").toInt(0), 0, 2);
+			if (o.contains("ttsVoiceId") && !o.value("ttsVoiceId").toString().isEmpty()) {
+				m_ttsVoiceId = o.value("ttsVoiceId").toString();
+			} else {
+				const int legacyMode = o.value("ttsVoiceMode").toInt(0);
+				if (legacyMode == 1) m_ttsVoiceId = QStringLiteral("piper:en_US-ryan-high");
+				else if (legacyMode == 2) m_ttsVoiceId = QStringLiteral("sapi:default");
+				else m_ttsVoiceId = QStringLiteral("piper:es_ES-davefx-medium");
+			}
 			m_ttsVolume = std::clamp(o.value("ttsVolume").toInt(85), 0, 100);
 			m_ttsRate = std::clamp(o.value("ttsRate").toDouble(1.0), 0.75, 1.75);
 			m_ttsReadAuthor = o.value("ttsReadAuthor").toBool(true);
@@ -662,9 +1016,17 @@ void TransparentChatWindow::loadSettings()
 	m_opacitySlider->setValue(m_cardOpacity);
 	m_eventsBtn->setChecked(m_showEvents);
 
+	m_tts->setEnabled(m_ttsEnabled);
+	m_tts->setVoiceId(m_ttsVoiceId);
+	m_tts->setVolumePercent(m_ttsVolume);
+	m_tts->setRate(m_ttsRate);
+	m_tts->setReadAuthor(m_ttsReadAuthor);
+	m_tts->setReadEvents(m_ttsReadEvents);
+	m_tts->setIgnoreCommands(m_ttsIgnoreCommands);
+
+	refreshVoiceCombo();
+
 	m_ttsBtn->setChecked(m_ttsEnabled);
-	const int vIdx = m_ttsVoiceCombo->findData(m_ttsVoiceMode);
-	if (vIdx >= 0) m_ttsVoiceCombo->setCurrentIndex(vIdx);
 	const int rIdx = m_ttsRateCombo->findData(m_ttsRate);
 	m_ttsRateCombo->setCurrentIndex(rIdx >= 0 ? rIdx : 1);
 	m_ttsVolSlider->setValue(m_ttsVolume);
@@ -672,19 +1034,44 @@ void TransparentChatWindow::loadSettings()
 	m_ttsEventsChk->setChecked(m_ttsReadEvents);
 	m_ttsIgnoreCmdChk->setChecked(m_ttsIgnoreCommands);
 
-	m_tts->setEnabled(m_ttsEnabled);
-	m_tts->setVoiceMode(static_cast<TtsVoiceMode>(m_ttsVoiceMode));
-	m_tts->setVolumePercent(m_ttsVolume);
-	m_tts->setRate(m_ttsRate);
-	m_tts->setReadAuthor(m_ttsReadAuthor);
-	m_tts->setReadEvents(m_ttsReadEvents);
-	m_tts->setIgnoreCommands(m_ttsIgnoreCommands);
-
 	m_canvas->setVisualStyle(m_style);
 	m_canvas->setFontSizePx(m_fontSizePx);
 	m_canvas->setCardOpacity(m_cardOpacity);
 	m_canvas->setFadeSeconds(m_fadeSeconds);
 	m_loadingSettings = false;
+}
+
+void TransparentChatWindow::refreshVoiceCombo()
+{
+	if (!m_ttsVoiceCombo || !m_tts) return;
+	const bool prevBlock = m_ttsVoiceCombo->blockSignals(true);
+	m_ttsVoiceCombo->clear();
+
+	const QVector<TtsVoiceInfo> voices = m_tts->availableVoices();
+	for (const TtsVoiceInfo &v : voices) {
+		m_ttsVoiceCombo->addItem(v.displayName, v.id);
+	}
+
+	int idx = m_ttsVoiceCombo->findData(m_tts->voiceId());
+	if (idx < 0 && m_ttsVoiceCombo->count() > 0) {
+		idx = 0;
+		m_ttsVoiceId = m_ttsVoiceCombo->itemData(0).toString();
+		m_tts->setVoiceId(m_ttsVoiceId);
+	}
+	if (idx >= 0) {
+		m_ttsVoiceCombo->setCurrentIndex(idx);
+		m_ttsVoiceId = m_ttsVoiceCombo->itemData(idx).toString();
+	}
+	m_ttsVoiceCombo->blockSignals(prevBlock);
+}
+
+void TransparentChatWindow::openVoiceManagerDialog()
+{
+	if (!m_tts) return;
+	TtsVoiceManagerDialog dlg(m_tts, this);
+	dlg.exec();
+	refreshVoiceCombo();
+	saveSettings();
 }
 
 void TransparentChatWindow::saveSettings() const
@@ -703,7 +1090,7 @@ void TransparentChatWindow::saveSettings() const
 	o["fadeSeconds"] = m_fadeSeconds;
 	o["showEvents"] = m_showEvents;
 	o["ttsEnabled"] = m_ttsEnabled;
-	o["ttsVoiceMode"] = m_ttsVoiceMode;
+	o["ttsVoiceId"] = m_ttsVoiceId;
 	o["ttsVolume"] = m_ttsVolume;
 	o["ttsRate"] = m_ttsRate;
 	o["ttsReadAuthor"] = m_ttsReadAuthor;

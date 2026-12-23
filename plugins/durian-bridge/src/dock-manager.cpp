@@ -21,6 +21,8 @@
 #include "overlays-dock.hpp"
 #include "prediction-dock.hpp"
 #include "quick-actions-dock.hpp"
+#include "screen-draw-dock.hpp"
+#include "spark-dock.hpp"
 #include "stats-dock.hpp"
 #include "stream-manager-dock.hpp"
 #include "transparent-chat.hpp"
@@ -79,6 +81,14 @@ void DockManager::registerToolsMenu()
 		connect(chatOverlayAction, &QAction::triggered, this, [this]() { toggleTransparentChat(); });
 	}
 
+	auto *screenDrawAction =
+		static_cast<QAction *>(obs_frontend_add_tools_menu_qaction("Durian: Screen Draw en pantalla"));
+	if (screenDrawAction) {
+		connect(screenDrawAction, &QAction::triggered, this, [this]() {
+			if (m_screenDrawDock) m_screenDrawDock->toggleFullscreenDraw();
+		});
+	}
+
 	auto *openHub = static_cast<QAction *>(obs_frontend_add_tools_menu_qaction("Durian Studio Hub (Navegador)"));
 	if (openHub) {
 		connect(openHub, &QAction::triggered, this, [this]() { openDockInBrowser("studio"); });
@@ -129,6 +139,16 @@ void DockManager::registerNativeDocks()
 	m_quickActionsDock = new QuickActionsDockWidget(m_api, [this]() { toggleTransparentChat(); });
 	if (!registerDock("durian_dock_quickactions", "Durian: Acciones Rápidas", m_quickActionsDock)) {
 		m_quickActionsDock = nullptr;
+	}
+
+	m_screenDrawDock = new ScreenDrawDockWidget();
+	if (!registerDock("durian_dock_screendraw", "Durian: Screen Draw", m_screenDrawDock)) {
+		m_screenDrawDock = nullptr;
+	}
+
+	m_sparkDock = new SparkDockWidget(m_engine);
+	if (!registerDock("durian_dock_spark", "Durian: Spark AI (Local / BYOK)", m_sparkDock)) {
+		m_sparkDock = nullptr;
 	}
 
 	m_multistreamDock = new MultistreamDockWidget(m_multistream);
@@ -202,6 +222,12 @@ void DockManager::registerNativeDocks()
 		m_hotkeyClickThrough = obs_hotkey_register_frontend(
 			"durian_transparent_chat_clickthrough", "Durian: Modo Juego Click-Through del Chat",
 			&DockManager::onClickThroughHotkey, this);
+		m_hotkeyToggleScreenDraw = obs_hotkey_register_frontend(
+			"durian_screen_draw_toggle", "Durian: Activar / Salir Screen Draw en pantalla",
+			&DockManager::onToggleScreenDrawHotkey, this);
+		m_hotkeyClearScreenDraw = obs_hotkey_register_frontend(
+			"durian_screen_draw_clear", "Durian: Limpiar trazos de Screen Draw",
+			&DockManager::onClearScreenDrawHotkey, this);
 		obs_frontend_add_save_callback(&DockManager::onSaveHotkeys, this);
 	}
 
@@ -235,6 +261,34 @@ void DockManager::onClickThroughHotkey(void *data, obs_hotkey_id, obs_hotkey_t *
 		Qt::QueuedConnection);
 }
 
+void DockManager::onToggleScreenDrawHotkey(void *data, obs_hotkey_id, obs_hotkey_t *, bool pressed)
+{
+	if (!pressed || !data) return;
+	auto *self = static_cast<DockManager *>(data);
+	QMetaObject::invokeMethod(
+		self,
+		[self]() {
+			if (self->m_screenDrawDock) {
+				self->m_screenDrawDock->toggleFullscreenDraw();
+			}
+		},
+		Qt::QueuedConnection);
+}
+
+void DockManager::onClearScreenDrawHotkey(void *data, obs_hotkey_id, obs_hotkey_t *, bool pressed)
+{
+	if (!pressed || !data) return;
+	auto *self = static_cast<DockManager *>(data);
+	QMetaObject::invokeMethod(
+		self,
+		[self]() {
+			if (self->m_screenDrawDock) {
+				self->m_screenDrawDock->clearCanvas();
+			}
+		},
+		Qt::QueuedConnection);
+}
+
 void DockManager::onSaveHotkeys(obs_data_t *saveData, bool saving, void *data)
 {
 	auto *self = static_cast<DockManager *>(data);
@@ -251,6 +305,16 @@ void DockManager::onSaveHotkeys(obs_data_t *saveData, bool saving, void *data)
 			obs_data_set_array(saveData, "durian_hotkey_clickthrough_chat", arr);
 			obs_data_array_release(arr);
 		}
+		if (self->m_hotkeyToggleScreenDraw != OBS_INVALID_HOTKEY_ID) {
+			obs_data_array_t *arr = obs_hotkey_save(self->m_hotkeyToggleScreenDraw);
+			obs_data_set_array(saveData, "durian_hotkey_toggle_screendraw", arr);
+			obs_data_array_release(arr);
+		}
+		if (self->m_hotkeyClearScreenDraw != OBS_INVALID_HOTKEY_ID) {
+			obs_data_array_t *arr = obs_hotkey_save(self->m_hotkeyClearScreenDraw);
+			obs_data_set_array(saveData, "durian_hotkey_clear_screendraw", arr);
+			obs_data_array_release(arr);
+		}
 	} else {
 		if (self->m_hotkeyToggleChat != OBS_INVALID_HOTKEY_ID) {
 			obs_data_array_t *arr = obs_data_get_array(saveData, "durian_hotkey_toggle_chat");
@@ -260,6 +324,16 @@ void DockManager::onSaveHotkeys(obs_data_t *saveData, bool saving, void *data)
 		if (self->m_hotkeyClickThrough != OBS_INVALID_HOTKEY_ID) {
 			obs_data_array_t *arr = obs_data_get_array(saveData, "durian_hotkey_clickthrough_chat");
 			obs_hotkey_load(self->m_hotkeyClickThrough, arr);
+			obs_data_array_release(arr);
+		}
+		if (self->m_hotkeyToggleScreenDraw != OBS_INVALID_HOTKEY_ID) {
+			obs_data_array_t *arr = obs_data_get_array(saveData, "durian_hotkey_toggle_screendraw");
+			obs_hotkey_load(self->m_hotkeyToggleScreenDraw, arr);
+			obs_data_array_release(arr);
+		}
+		if (self->m_hotkeyClearScreenDraw != OBS_INVALID_HOTKEY_ID) {
+			obs_data_array_t *arr = obs_data_get_array(saveData, "durian_hotkey_clear_screendraw");
+			obs_hotkey_load(self->m_hotkeyClearScreenDraw, arr);
 			obs_data_array_release(arr);
 		}
 	}
@@ -275,6 +349,14 @@ void DockManager::shutdownDocks()
 	if (m_hotkeyClickThrough != OBS_INVALID_HOTKEY_ID) {
 		obs_hotkey_unregister(m_hotkeyClickThrough);
 		m_hotkeyClickThrough = OBS_INVALID_HOTKEY_ID;
+	}
+	if (m_hotkeyToggleScreenDraw != OBS_INVALID_HOTKEY_ID) {
+		obs_hotkey_unregister(m_hotkeyToggleScreenDraw);
+		m_hotkeyToggleScreenDraw = OBS_INVALID_HOTKEY_ID;
+	}
+	if (m_hotkeyClearScreenDraw != OBS_INVALID_HOTKEY_ID) {
+		obs_hotkey_unregister(m_hotkeyClearScreenDraw);
+		m_hotkeyClearScreenDraw = OBS_INVALID_HOTKEY_ID;
 	}
 
 	if (m_onboardingDialog) {
@@ -300,6 +382,8 @@ void DockManager::shutdownDocks()
 	m_streamManagerDock = nullptr;
 	m_statsDock = nullptr;
 	m_quickActionsDock = nullptr;
+	m_screenDrawDock = nullptr;
+	m_sparkDock = nullptr;
 	m_multistreamDock = nullptr;
 
 	for (const QString &id : m_registeredDockIds) {
@@ -335,6 +419,8 @@ void DockManager::revealDock(const QString &dockId)
 	else if (dockId == "durian_dock_chat") target = m_chatDock;
 	else if (dockId == "durian_dock_activity") target = m_activityDock;
 	else if (dockId == "durian_dock_quickactions") target = m_quickActionsDock;
+	else if (dockId == "durian_dock_screendraw") target = m_screenDrawDock;
+	else if (dockId == "durian_dock_spark") target = m_sparkDock;
 	else if (dockId == "durian_dock_commands") target = m_commandsDock;
 	else if (dockId == "durian_dock_multistream") target = m_multistreamDock;
 	else if (dockId == "durian_dock_overlays") target = m_overlaysDock;

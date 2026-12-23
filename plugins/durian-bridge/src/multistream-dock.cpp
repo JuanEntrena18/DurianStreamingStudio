@@ -8,6 +8,7 @@
 #include "multistream-dock.hpp"
 #include "durian-ui-kit.hpp"
 #include "multistream-manager.hpp"
+#include "vertical-canvas.hpp"
 
 #include <obs-frontend-api.h>
 
@@ -105,6 +106,52 @@ MultistreamDockWidget::MultistreamDockWidget(MultistreamManager *manager, QWidge
 	bulkRow->addWidget(m_stopAllBtn, 1);
 	rootLayout->addLayout(bulkRow);
 
+	// ── 1b. NATIVE VERTICAL 9:16 CANVAS STRIP ──
+	auto *vertStrip = new QFrame(body);
+	vertStrip->setObjectName("durianStrip");
+	auto *vertLay = new QVBoxLayout(vertStrip);
+	vertLay->setContentsMargins(9, 7, 9, 7);
+	vertLay->setSpacing(5);
+
+	auto *vertHdr = new QHBoxLayout();
+	vertHdr->setSpacing(6);
+	auto *vertIconLbl = new QLabel(vertStrip);
+	vertIconLbl->setPixmap(ui::svgIcon(ui::icons::kSmartphone, QColor("#D4A72C"), 14).pixmap(14, 14));
+	vertHdr->addWidget(vertIconLbl);
+	auto *vertTitle = new QLabel("Lienzo Vertical 9:16 (1080×1920)", vertStrip);
+	vertTitle->setObjectName("dockTitle");
+	vertHdr->addWidget(vertTitle, 1);
+	vertLay->addLayout(vertHdr);
+
+	auto *vertCtrlRow = new QHBoxLayout();
+	vertCtrlRow->setSpacing(5);
+	m_verticalLayoutCombo = new QComboBox(vertStrip);
+	m_verticalLayoutCombo->setToolTip("Encuadre automático de la escena activa para destinos 9:16");
+	m_verticalLayoutCombo->addItem("Centro 9:16 (Zoom)", static_cast<int>(VerticalLayoutMode::CenterCrop));
+	m_verticalLayoutCombo->addItem("Completo 16:9 (Bandas)", static_cast<int>(VerticalLayoutMode::FitLetterbox));
+	m_verticalLayoutCombo->addItem("Dividido: Cam + Juego", static_cast<int>(VerticalLayoutMode::SplitCamTop));
+	connect(m_verticalLayoutCombo, &QComboBox::currentIndexChanged, this, [this](int) {
+		if (!m_manager || !m_manager->verticalCanvas()) return;
+		const auto mode = static_cast<VerticalLayoutMode>(m_verticalLayoutCombo->currentData().toInt());
+		m_manager->verticalCanvas()->setLayoutMode(mode);
+	});
+	vertCtrlRow->addWidget(m_verticalLayoutCombo, 1);
+
+	m_verticalBitrateCombo = new QComboBox(vertStrip);
+	m_verticalBitrateCombo->setFixedWidth(92);
+	m_verticalBitrateCombo->setToolTip("Bitrate del encoder H.264 vertical");
+	m_verticalBitrateCombo->addItem("3500 kbps", 3500);
+	m_verticalBitrateCombo->addItem("4500 kbps", 4500);
+	m_verticalBitrateCombo->addItem("6000 kbps", 6000);
+	m_verticalBitrateCombo->setCurrentIndex(1);
+	connect(m_verticalBitrateCombo, &QComboBox::currentIndexChanged, this, [this](int) {
+		if (!m_manager || !m_manager->verticalCanvas()) return;
+		m_manager->verticalCanvas()->setBitrateKbps(m_verticalBitrateCombo->currentData().toInt());
+	});
+	vertCtrlRow->addWidget(m_verticalBitrateCombo);
+	vertLay->addLayout(vertCtrlRow);
+	rootLayout->addWidget(vertStrip);
+
 	// ── 2. ADD / EDIT TARGET FORM ──
 	m_addPanel = new QFrame(body);
 	m_addPanel->setObjectName("durianStrip");
@@ -114,6 +161,8 @@ MultistreamDockWidget::MultistreamDockWidget(MultistreamManager *manager, QWidge
 
 	m_platformCombo = new QComboBox(m_addPanel);
 	m_platformCombo->addItem("YouTube Live", "youtube");
+	m_platformCombo->addItem("YouTube Shorts Live (9:16)", "shorts");
+	m_platformCombo->addItem("TikTok Live (9:16)", "tiktok");
 	m_platformCombo->addItem("Twitch", "twitch");
 	m_platformCombo->addItem("Kick", "kick");
 	m_platformCombo->addItem("RTMP Personalizado", "custom");
@@ -123,18 +172,34 @@ MultistreamDockWidget::MultistreamDockWidget(MultistreamManager *manager, QWidge
 		if (p == "youtube") {
 			m_nameEdit->setText("YouTube Live");
 			m_serverEdit->setText("rtmp://a.rtmp.youtube.com/live2");
+			if (m_orientationCombo) m_orientationCombo->setCurrentIndex(0);
+		} else if (p == "shorts") {
+			m_nameEdit->setText("YouTube Shorts 9:16");
+			m_serverEdit->setText("rtmp://a.rtmp.youtube.com/live2");
+			if (m_orientationCombo) m_orientationCombo->setCurrentIndex(1);
+		} else if (p == "tiktok") {
+			m_nameEdit->setText("TikTok Live 9:16");
+			m_serverEdit->setText("rtmp://push-rtmp-l11-va01.tiktokcdn.com/stage");
+			if (m_orientationCombo) m_orientationCombo->setCurrentIndex(1);
 		} else if (p == "twitch") {
 			m_nameEdit->setText("Twitch");
 			m_serverEdit->setText("rtmp://live.twitch.tv/app");
+			if (m_orientationCombo) m_orientationCombo->setCurrentIndex(0);
 		} else if (p == "kick") {
 			m_nameEdit->setText("Kick");
 			m_serverEdit->setText("rtmps://fa723fc1b171.global-contribute.live-video.net/app");
+			if (m_orientationCombo) m_orientationCombo->setCurrentIndex(0);
 		} else {
 			m_nameEdit->setText("Destino RTMP");
 			m_serverEdit->clear();
 		}
 	});
 	formLay->addWidget(m_platformCombo);
+
+	m_orientationCombo = new QComboBox(m_addPanel);
+	m_orientationCombo->addItem("Horizontal 16:9 (Encoder GPU compartido)", false);
+	m_orientationCombo->addItem("Vertical 9:16 (Lienzo nativo 1080×1920)", true);
+	formLay->addWidget(m_orientationCombo);
 
 	m_nameEdit = new QLineEdit("YouTube Live", m_addPanel);
 	m_nameEdit->setPlaceholderText("Nombre del destino");
@@ -237,11 +302,12 @@ void MultistreamDockWidget::resetForm()
 }
 
 void MultistreamDockWidget::openFormForEdit(const QString &id, const QString &platform, const QString &name,
-					    const QString &server, bool autoStart)
+					    const QString &server, bool autoStart, bool vertical)
 {
 	m_editingId = id;
 	const int idx = m_platformCombo->findData(platform.toLower());
 	if (idx >= 0) m_platformCombo->setCurrentIndex(idx);
+	if (m_orientationCombo) m_orientationCombo->setCurrentIndex(vertical ? 1 : 0);
 	m_nameEdit->setText(name);
 	m_serverEdit->setText(server);
 	m_keyEdit->clear();
@@ -262,6 +328,7 @@ void MultistreamDockWidget::handleSaveTarget()
 	obj["server"] = m_serverEdit->text().trimmed();
 	obj["key"] = m_keyEdit->text().trimmed();
 	obj["autoStart"] = m_autoCheck->isChecked();
+	obj["vertical"] = m_orientationCombo ? m_orientationCombo->currentData().toBool() : false;
 
 	QString err;
 	if (!m_manager->upsertTarget(obj, &err)) {
@@ -326,7 +393,7 @@ MultistreamDockWidget::TargetCardWidgets MultistreamDockWidget::createTargetCard
 	connect(w.editBtn, &QPushButton::clicked, this, [this, id]() {
 		if (!m_cards.contains(id)) return;
 		const TargetCardWidgets &card = m_cards[id];
-		openFormForEdit(id, card.platform, card.name, card.server, card.autoStart);
+		openFormForEdit(id, card.platform, card.name, card.server, card.autoStart, card.vertical);
 	});
 	topRow->addWidget(w.editBtn);
 
@@ -361,6 +428,7 @@ void MultistreamDockWidget::updateTargetCard(TargetCardWidgets &w, const QJsonOb
 	w.name = o.value("name").toString();
 	w.server = o.value("server").toString();
 	w.autoStart = o.value("autoStart").toBool();
+	w.vertical = o.value("vertical").toBool();
 	w.starting = o.value("starting").toBool();
 	w.active = o.value("active").toBool();
 
@@ -395,12 +463,14 @@ void MultistreamDockWidget::updateTargetCard(TargetCardWidgets &w, const QJsonOb
 
 	w.editBtn->setEnabled(!w.active && !w.starting);
 
+	const QString aspectTag = w.vertical ? QStringLiteral("[9:16] ") : QStringLiteral("[16:9] ");
 	const QString meta =
-		w.active ? QStringLiteral("%1 MB enviados, %2 frames perdidos").arg(QString::number(mb, 'f', 1)).arg(dropped)
-			 : (w.starting ? QStringLiteral("Conectando a ") + w.server
-				       : (!hasKey ? QStringLiteral("Falta la Stream Key (edita este destino)")
-						  : (w.autoStart ? QStringLiteral("Auto-inicio activado — ") + w.server
-								 : QStringLiteral("Inicio manual — ") + w.server)));
+		aspectTag +
+		(w.active ? QStringLiteral("%1 MB enviados, %2 frames perdidos").arg(QString::number(mb, 'f', 1)).arg(dropped)
+			  : (w.starting ? QStringLiteral("Conectando a ") + w.server
+					: (!hasKey ? QStringLiteral("Falta la Stream Key (edita este destino)")
+						   : (w.autoStart ? QStringLiteral("Auto-inicio — ") + w.server
+								  : QStringLiteral("Manual — ") + w.server))));
 	w.metaLbl->setText(meta);
 
 	if (lastErr.isEmpty()) {

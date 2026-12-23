@@ -45,6 +45,7 @@ private:
 		QString name;
 		QString server;
 		bool autoStart = true;
+		bool vertical = false;
 		bool starting = false;
 		bool active = false;
 	};
@@ -53,7 +54,7 @@ private:
 	void updateTargetCard(TargetCardWidgets &w, const QJsonObject &o, bool mainLive);
 	void handleSaveTarget();
 	void openFormForEdit(const QString &id, const QString &platform, const QString &name, const QString &server,
-			     bool autoStart);
+			     bool autoStart, bool vertical);
 	void resetForm();
 
 	MultistreamManager *m_manager = nullptr;
@@ -69,6 +70,9 @@ private:
 	QWidget *m_addPanel = nullptr;
 
 	QComboBox *m_platformCombo = nullptr;
+	QComboBox *m_orientationCombo = nullptr;
+	QComboBox *m_verticalLayoutCombo = nullptr;
+	QComboBox *m_verticalBitrateCombo = nullptr;
 	QLineEdit *m_nameEdit = nullptr;
 	QLineEdit *m_serverEdit = nullptr;
 	QLineEdit *m_keyEdit = nullptr;

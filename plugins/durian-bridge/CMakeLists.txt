@@ -20,6 +20,16 @@ target_sources(
     src/engine-manager.cpp
     src/multistream-manager.hpp
     src/multistream-manager.cpp
+    src/vertical-canvas.hpp
+    src/vertical-canvas.cpp
+    src/audio-ducking.hpp
+    src/audio-ducking.cpp
+    src/screen-draw-source.hpp
+    src/screen-draw-source.cpp
+    src/screen-draw-dock.hpp
+    src/screen-draw-dock.cpp
+    src/spark-dock.hpp
+    src/spark-dock.cpp
     src/vibe-frame-tap.hpp
     src/vibe-frame-tap.cpp
     src/scene-injector.hpp
@@ -84,6 +94,27 @@ target_link_libraries(
 
 if(OS_WINDOWS)
   target_link_libraries(durian-bridge PRIVATE Crypt32 Ole32)
+
+  # Ensure Qt6 Multimedia & TLS (Schannel) plugins are deployed to rundir for TTS & HTTPS downloads
+  get_target_property(_qt6_core_loc Qt6::Core IMPORTED_LOCATION_RELEASE)
+  if(NOT _qt6_core_loc)
+    get_target_property(_qt6_core_loc Qt6::Core IMPORTED_LOCATION)
+  endif()
+  if(_qt6_core_loc)
+    get_filename_component(_qt6_bin_dir "${_qt6_core_loc}" DIRECTORY)
+    get_filename_component(_qt6_root_dir "${_qt6_bin_dir}" DIRECTORY)
+    set(_obs_rundir_bin "${CMAKE_BINARY_DIR}/rundir/$<CONFIG>/bin/64bit")
+    add_custom_command(
+      TARGET durian-bridge
+      POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E make_directory "${_obs_rundir_bin}/tls" "${_obs_rundir_bin}/multimedia"
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_qt6_bin_dir}/Qt6Multimedia.dll" "${_obs_rundir_bin}/"
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_qt6_root_dir}/plugins/multimedia/windowsmediaplugin.dll" "${_obs_rundir_bin}/multimedia/"
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_qt6_root_dir}/plugins/tls/qschannelbackend.dll" "${_obs_rundir_bin}/tls/"
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_qt6_root_dir}/plugins/tls/qcertonlybackend.dll" "${_obs_rundir_bin}/tls/"
+      COMMENT "Deploy Qt6 Multimedia and TLS (Schannel) plugins to rundir"
+    )
+  endif()
 endif()
 
 set_target_properties_obs(

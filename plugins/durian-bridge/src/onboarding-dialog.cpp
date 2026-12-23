@@ -459,17 +459,17 @@ QWidget *OnboardingDialog::buildStepWelcome()
 		return card;
 	};
 
-	grid->addWidget(makeFeatureCard("Twitch + YouTube en un sitio",
-					"Chat multistream, alertas, comandos y título sincronizados desde OBS."),
+	grid->addWidget(makeFeatureCard("Durian Spark AI (Local / BYOK)",
+					"Genera overlays HTML/CSS/JS por prompt con Ollama local o tu API Key, conectados al chat y alertas."),
 			0, 0);
-	grid->addWidget(makeFeatureCard("Overlays en 1 clic",
-					"Inyecta el Overlay de Durian o elige entre +130 diseños sin copiar URLs."),
+	grid->addWidget(makeFeatureCard("Multistream + Vertical 9:16",
+					"Emite a la vez en TikTok Live, Shorts y YouTube con lienzo 1080×1920 y Audio Ducking en 1 clic."),
 			0, 1);
-	grid->addWidget(makeFeatureCard("100% nativo y ligero",
-					"Paneles Qt 6 sin ventanas pesadas de navegador y con chat transparente + TTS."),
+	grid->addWidget(makeFeatureCard("Screen Draw GPU + Overlays",
+					"Dibuja y anota en vivo sobre tu directo sin latencia o inyecta +130 overlays en 1 clic."),
 			1, 0);
-	grid->addWidget(makeFeatureCard("Tema Durian Obsidian",
-					"Actívalo en Ajustes → Apariencia → Durian Obsidian para unificar toda la consola."),
+	grid->addWidget(makeFeatureCard("Chat Transparente + Voces TTS",
+					"Catálogo de voces Piper Neural, modelos .onnx propios, voces de Windows y tema Durian Obsidian."),
 			1, 1);
 	lay->addLayout(grid);
 
@@ -769,7 +769,7 @@ QWidget *OnboardingDialog::buildStepOverlay()
 		[this]() { injectMainOverlay("Durian · Alertas", "/overlays/alerts.html"); });
 	btnRow->addWidget(injectAlertsBtn);
 
-	auto *openGalleryBtn = new QPushButton("Explorar +130 Overlays", page);
+	auto *openGalleryBtn = new QPushButton("+130 Overlays", page);
 	connect(openGalleryBtn, &QPushButton::clicked, this, [this]() {
 		if (m_callbacks.onRevealDock) {
 			m_callbacks.onRevealDock(QStringLiteral("durian_dock_overlays"));
@@ -777,6 +777,15 @@ QWidget *OnboardingDialog::buildStepOverlay()
 		}
 	});
 	btnRow->addWidget(openGalleryBtn);
+
+	auto *openSparkBtn = new QPushButton("Crear con Spark AI", page);
+	connect(openSparkBtn, &QPushButton::clicked, this, [this]() {
+		if (m_callbacks.onRevealDock) {
+			m_callbacks.onRevealDock(QStringLiteral("durian_dock_spark"));
+			flashFeedback("Panel Durian: Spark AI abierto en OBS");
+		}
+	});
+	btnRow->addWidget(openSparkBtn);
 	lay->addLayout(btnRow);
 
 	// Copyable local URL strip
@@ -849,15 +858,18 @@ QWidget *OnboardingDialog::buildStepDocksMap()
 		const char *desc;
 	};
 	static constexpr DockEntry kDocks[] = {
-		{"durian_dock_dashboard", "Gestor del Stream", "Edita título, categoría de Twitch/YouTube y etiquetas."},
+		{"durian_dock_dashboard", "Gestor del Stream + Ducking", "Título, juego Twitch/YT, escenas y Audio Ducking en 1 clic."},
 		{"durian_dock_chat", "Chat Multistream", "Lee y responde a Twitch y YouTube desde un mismo chat."},
 		{"durian_dock_activity", "Feed de Actividad", "Historial en vivo de follows, subs, bits y Super Chats."},
-		{"durian_dock_quickactions", "Acciones Rápidas", "Botonera tipo Stream Deck para directo, audio y escenas."},
+		{"durian_dock_quickactions", "Acciones Rápidas", "Consola tipo Stream Deck con bancos de directo, chat y escenas."},
 		{"durian_dock_commands", "Comandos (!)", "Crea comandos personalizados con variables y cooldowns."},
-		{"durian_dock_multistream", "Multistream RTMP", "Emite a la vez en YouTube, Kick u otros destinos RTMP."},
+		{"durian_dock_multistream", "Multistream + Vertical 9:16", "Emite a YouTube, Kick, TikTok Live y Shorts (1080×1920)."},
 		{"durian_dock_overlays", "Game Overlays (+130)", "Galería visual de overlays 16:9 y 9:16 en 1 clic."},
+		{"durian_dock_spark", "Durian Spark AI", "Genera overlays HTML/CSS/JS por prompt con Ollama o BYOK."},
+		{"durian_dock_screendraw", "Screen Draw (GPU)", "Dibuja y anota en vivo sobre tu directo (modo láser y ESC)."},
 		{"durian_dock_giveaway", "Sorteos", "Organiza sorteos con palabra clave directo desde el chat."},
 		{"durian_dock_prediction", "Predicciones", "Crea encuestas con puntos de canal para tu audiencia."},
+		{"durian_dock_kpi", "Estadísticas", "Gráficos nativos de audiencia, retención e ingresos estimados."},
 		{"durian_dock_config", "Configuración", "Cuentas OAuth, motor local, tema y actualizaciones."},
 	};
 
@@ -910,10 +922,10 @@ QWidget *OnboardingDialog::buildStepReady()
 
 	auto *chatTxt = new QVBoxLayout();
 	chatTxt->setSpacing(3);
-	auto *cTitle = new QLabel("Chat Transparente sobre juegos + Voz TTS", chatStrip);
+	auto *cTitle = new QLabel("Chat Transparente + Gestor de Voces TTS", chatStrip);
 	cTitle->setObjectName("dockTitle");
 	auto *cDesc = new QLabel(
-		"Atajo Ctrl+Shift+T · Modo transparente click-through para jugar en una sola pantalla y voz Piper / Windows.",
+		"Atajo Ctrl+Shift+T · Modo Juego click-through, catálogo de voces Piper Neural en 1 clic, modelos .onnx propios y voces de Windows.",
 		chatStrip);
 	cDesc->setObjectName("mutedText");
 	cDesc->setWordWrap(true);

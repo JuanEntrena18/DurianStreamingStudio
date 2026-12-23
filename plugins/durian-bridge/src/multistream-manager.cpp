@@ -5,6 +5,7 @@
 ******************************************************************************/
 
 #include "multistream-manager.hpp"
+#include "vertical-canvas.hpp"
 
 #include <obs-frontend-api.h>
 
@@ -92,12 +93,16 @@ QString MultistreamManager::unprotectKeyFromStorage(const QString &storedKey, bo
 
 MultistreamManager::MultistreamManager(QObject *parent) : QObject(parent)
 {
+	m_verticalCanvas = new VerticalCanvasManager(this);
 	loadConfig();
 }
 
 MultistreamManager::~MultistreamManager()
 {
 	stopAllTargets();
+	if (m_verticalCanvas) {
+		m_verticalCanvas->shutdown();
+	}
 }
 
 QString MultistreamManager::configFilePath() const
@@ -136,6 +141,7 @@ void MultistreamManager::loadConfig()
 			migratedPlaintextKeys = true;
 		}
 		t.autoStart = o.value("autoStart").toBool(true);
+		t.vertical = o.value("vertical").toBool(false);
 		if (!t.id.isEmpty() && !t.server.isEmpty()) {
 			m_targets.push_back(t);
 		}
@@ -157,6 +163,7 @@ void MultistreamManager::saveConfig() const
 		o["server"] = t.server;
 		o["key"] = protectKeyForStorage(t.key);
 		o["autoStart"] = t.autoStart;
+		o["vertical"] = t.vertical;
 		arr.push_back(o);
 	}
 	QFile f(configFilePath());
@@ -211,6 +218,12 @@ void MultistreamManager::releaseTargetHandles(MultistreamTarget &target)
 	if (target.service) {
 		obs_service_release(target.service);
 		target.service = nullptr;
+	}
+	if (target.usingVerticalEncoder) {
+		target.usingVerticalEncoder = false;
+		if (m_verticalCanvas) {
+			m_verticalCanvas->releaseEncoderRef();
+		}
 	}
 	target.starting = false;
 	target.active = false;
@@ -346,6 +359,7 @@ QJsonArray MultistreamManager::statusJson()
 		o["server"] = t.server;
 		o["hasKey"] = !t.key.isEmpty();
 		o["autoStart"] = t.autoStart;
+		o["vertical"] = t.vertical;
 		o["starting"] = isStarting;
 		o["active"] = isLive;
 		o["reconnecting"] = reconnecting;
@@ -365,6 +379,7 @@ bool MultistreamManager::upsertTarget(const QJsonObject &obj, QString *errorOut)
 	const QString server = obj.value("server").toString().trimmed();
 	const QString key = obj.value("key").toString().trimmed();
 	const bool autoStart = obj.value("autoStart").toBool(true);
+	const bool vertical = obj.value("vertical").toBool(false);
 
 	if (server.isEmpty()) {
 		if (errorOut) *errorOut = "Falta la URL del servidor RTMP (ej. rtmp://a.rtmp.youtube.com/live2)";
@@ -383,6 +398,7 @@ bool MultistreamManager::upsertTarget(const QJsonObject &obj, QString *errorOut)
 			existing->key = key;
 		}
 		existing->autoStart = autoStart;
+		existing->vertical = vertical;
 	} else {
 		MultistreamTarget t;
 		t.id = id;
@@ -391,6 +407,7 @@ bool MultistreamManager::upsertTarget(const QJsonObject &obj, QString *errorOut)
 		t.server = server;
 		t.key = key;
 		t.autoStart = autoStart;
+		t.vertical = vertical;
 		m_targets.push_back(t);
 	}
 
@@ -431,25 +448,40 @@ bool MultistreamManager::startTarget(const QString &id, QString *errorOut)
 		return false;
 	}
 
-	// Share the active primary streaming output's GPU video & audio encoders (0% extra GPU load!)
-	obs_output_t *mainOut = obs_frontend_get_streaming_output();
-	if (!mainOut || !obs_output_active(mainOut)) {
-		if (mainOut) obs_output_release(mainOut);
-		t->lastError = "Inicia primero la transmisión principal en Durian Studio para compartir el encoder GPU";
-		if (errorOut) *errorOut = t->lastError;
-		return false;
-	}
-
-	obs_encoder_t *vEnc = obs_output_get_video_encoder(mainOut);
-	obs_encoder_t *aEnc = obs_output_get_audio_encoder(mainOut, 0);
-	if (!vEnc || !aEnc) {
-		obs_output_release(mainOut);
-		t->lastError = "No se pudieron obtener los codificadores de vídeo/audio activos";
-		if (errorOut) *errorOut = t->lastError;
-		return false;
-	}
-
 	releaseTargetHandles(*t);
+
+	obs_encoder_t *vEnc = nullptr;
+	obs_encoder_t *aEnc = nullptr;
+	obs_output_t *mainOut = nullptr;
+
+	if (t->vertical) {
+		QString vErr;
+		if (!m_verticalCanvas || !m_verticalCanvas->acquireEncoders(&vEnc, &aEnc, &vErr)) {
+			t->lastError = vErr.isEmpty() ? QStringLiteral("No se pudo iniciar el lienzo vertical 9:16") : vErr;
+			if (errorOut) *errorOut = t->lastError;
+			return false;
+		}
+		t->usingVerticalEncoder = true;
+	} else {
+		// Share the active primary streaming output's GPU video & audio encoders (0% extra GPU load!)
+		mainOut = obs_frontend_get_streaming_output();
+		if (!mainOut || !obs_output_active(mainOut)) {
+			if (mainOut) obs_output_release(mainOut);
+			t->lastError =
+				"Inicia primero la transmisión principal en Durian Studio para compartir el encoder GPU";
+			if (errorOut) *errorOut = t->lastError;
+			return false;
+		}
+
+		vEnc = obs_output_get_video_encoder(mainOut);
+		aEnc = obs_output_get_audio_encoder(mainOut, 0);
+		if (!vEnc || !aEnc) {
+			obs_output_release(mainOut);
+			t->lastError = "No se pudieron obtener los codificadores de vídeo/audio activos";
+			if (errorOut) *errorOut = t->lastError;
+			return false;
+		}
+	}
 
 	obs_data_t *svcSettings = obs_data_create();
 	obs_data_set_string(svcSettings, "server", t->server.toUtf8().constData());
@@ -460,7 +492,8 @@ bool MultistreamManager::startTarget(const QString &id, QString *errorOut)
 	obs_data_release(svcSettings);
 
 	if (!t->service) {
-		obs_output_release(mainOut);
+		if (mainOut) obs_output_release(mainOut);
+		releaseTargetHandles(*t);
 		t->lastError = "No se pudo crear el servicio rtmp_custom";
 		if (errorOut) *errorOut = t->lastError;
 		return false;
@@ -470,7 +503,7 @@ bool MultistreamManager::startTarget(const QString &id, QString *errorOut)
 	t->output = obs_output_create("rtmp_output", outName.toUtf8().constData(), nullptr, nullptr);
 	if (!t->output) {
 		releaseTargetHandles(*t);
-		obs_output_release(mainOut);
+		if (mainOut) obs_output_release(mainOut);
 		t->lastError = "No se pudo crear rtmp_output";
 		if (errorOut) *errorOut = t->lastError;
 		return false;
@@ -479,7 +512,7 @@ bool MultistreamManager::startTarget(const QString &id, QString *errorOut)
 	obs_output_set_service(t->output, t->service);
 	obs_output_set_video_encoder(t->output, vEnc);
 	obs_output_set_audio_encoder(t->output, aEnc, 0);
-	obs_output_release(mainOut);
+	if (mainOut) obs_output_release(mainOut);
 
 	if (signal_handler_t *sh = obs_output_get_signal_handler(t->output)) {
 		signal_handler_connect(sh, "starting", &MultistreamManager::onOutputStarting, this);

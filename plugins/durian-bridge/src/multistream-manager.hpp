@@ -16,16 +16,20 @@
 
 namespace durian {
 
+class VerticalCanvasManager;
+
 struct MultistreamTarget {
 	QString id;
 	QString name;
-	QString platform; // "youtube" | "twitch" | "kick" | "custom"
+	QString platform; // "youtube" | "twitch" | "kick" | "tiktok" | "shorts" | "custom"
 	QString server;
 	QString key;
 	bool autoStart = true;
+	bool vertical = false; // false = 16:9 shared encoder, true = 9:16 Vertical Canvas
 
 	obs_output_t *output = nullptr;
 	obs_service_t *service = nullptr;
+	bool usingVerticalEncoder = false;
 	bool starting = false;
 	bool active = false;
 	bool reconnecting = false;
@@ -52,6 +56,8 @@ public:
 	void startAutoTargets();
 	void stopAllTargets();
 
+	VerticalCanvasManager *verticalCanvas() const { return m_verticalCanvas; }
+
 signals:
 	void targetsChanged();
 
@@ -72,6 +78,7 @@ private:
 	void releaseTargetHandles(MultistreamTarget &target);
 
 	QVector<MultistreamTarget> m_targets;
+	VerticalCanvasManager *m_verticalCanvas = nullptr;
 };
 
 } // namespace durian
