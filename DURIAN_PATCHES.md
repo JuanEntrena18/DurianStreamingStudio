@@ -4,7 +4,7 @@ Este archivo documenta **todos los cambios realizados sobre `obsproject/obs-stud
 
 ## Regla de Oro del Fork
 - El 90%+ del código propio vive aislado en:
-  - `plugins/durian-bridge/` (Plugin C++ nativo de integración con `libobs`, Docks Qt6/CEF, Sidecar Engine y Chat Transparente).
+  - `plugins/durian-bridge/` (Plugin C++ nativo de integración con `libobs`, 11 Docks 100% Qt 6 nativos con `Qt6::Svg` y 0 docks CEF, Sidecar Engine, Multistream RTMP con DPAPI y Chat Transparente).
   - `branding/` (Iconografía, scripts de instalador y activos de marca de Durian Streaming Studio).
   - `durian-engine/` (Backend Fastify + Frontend React + +57 Game Overlays de StreamDaemon).
 

@@ -6,7 +6,8 @@
 ******************************************************************************/
 
 #include "stats-dock.hpp"
-#include "engine-manager.hpp"
+#include "durian-api-client.hpp"
+#include "durian-ui-kit.hpp"
 
 #include <QFrame>
 #include <QGridLayout>
@@ -16,11 +17,10 @@
 #include <QJsonObject>
 #include <QLinearGradient>
 #include <QNetworkReply>
-#include <QNetworkRequest>
 #include <QPainter>
 #include <QPainterPath>
 #include <QScrollArea>
-#include <QUrl>
+#include <QToolTip>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -68,74 +68,65 @@ void TrendCardWidget::paintEvent(QPaintEvent *)
 
 	const QRectF r = QRectF(rect()).adjusted(1, 1, -1, -1);
 
-	// Card background
+	// Recessed broadcast panel (no decorative top accent bar)
 	QPainterPath bg;
-	bg.addRoundedRect(r, 10.0, 10.0);
-	p.fillPath(bg, QColor(18, 22, 36));
-	p.setPen(QPen(QColor(33, 39, 60), 1.0));
+	bg.addRoundedRect(r, 6.0, 6.0);
+	p.fillPath(bg, QColor("#181A20"));
+	p.setPen(QPen(QColor("#262933"), 1.0));
 	p.drawPath(bg);
-
-	// Top subtle accent bar
-	p.save();
-	p.setClipPath(bg);
-	p.fillRect(QRectF(r.left(), r.top(), r.width(), 3.0), m_accent);
-	p.restore();
 
 	const qreal left = r.left() + 11.0;
 	const qreal right = r.right() - 11.0;
 
-	// Title
-	p.setFont(QFont("Segoe UI", 8, QFont::Bold));
-	p.setPen(QColor(138, 151, 174));
-	p.drawText(QRectF(left, r.top() + 9, right - left, 14), Qt::AlignLeft | Qt::AlignVCenter, m_title);
+	// Sentence-case title
+	p.setFont(ui::uiFont(8, QFont::DemiBold));
+	p.setPen(QColor("#8E94A3"));
+	p.drawText(QRectF(left, r.top() + 8, right - left, 15), Qt::AlignLeft | Qt::AlignVCenter, m_title);
 
-	// Trend arrow pill (Green ▲ or Red ▼) on top-right
+	// Trend delta pill (Signal Mint or Tally Red) on top-right
 	if (m_hasDelta) {
 		const bool positive = m_deltaPct >= 0.0;
-		const QColor pillColor = positive ? QColor(16, 185, 129) : QColor(239, 68, 68);
-		const QString arrow = positive ? "▲" : "▼";
-		const QString deltaStr = QStringLiteral("%1 %2%").arg(arrow).arg(std::abs(m_deltaPct), 0, 'f', 0);
+		const QColor pillColor = positive ? QColor("#2EB67D") : QColor("#E5484D");
+		const QString arrow = positive ? QStringLiteral("+") : QStringLiteral("-");
+		const QString deltaStr = QStringLiteral("%1%2%").arg(arrow).arg(std::abs(m_deltaPct), 0, 'f', 0);
 
-		QFont df("Segoe UI", 8, QFont::Black);
+		QFont df = ui::monoFont(8, QFont::Bold);
 		p.setFont(df);
-		const int dw = QFontMetrics(df).horizontalAdvance(deltaStr) + 12;
-		const QRectF pillRect(right - dw, r.top() + 8, dw, 18);
+		const int dw = QFontMetrics(df).horizontalAdvance(deltaStr) + 10;
+		const QRectF pillRect(right - dw, r.top() + 7, dw, 17);
 
 		QColor bgc = pillColor;
-		bgc.setAlpha(40);
+		bgc.setAlpha(34);
 		p.setBrush(bgc);
 		p.setPen(QPen(pillColor, 1.0));
-		p.drawRoundedRect(pillRect, 6.0, 6.0);
-		p.setPen(pillColor.lighter(135));
+		p.drawRoundedRect(pillRect, 4.0, 4.0);
+		p.setPen(pillColor.lighter(130));
 		p.drawText(pillRect, Qt::AlignCenter, deltaStr);
 	}
 
-	// Main value
-	p.setFont(QFont("Cascadia Mono", 16, QFont::Bold));
-	p.setPen(QColor(248, 250, 252));
-	p.drawText(QRectF(left, r.top() + 27, right - left, 26), Qt::AlignLeft | Qt::AlignVCenter, m_valueText);
+	// Main tabular readout
+	p.setFont(ui::monoFont(15, QFont::Bold));
+	p.setPen(QColor("#ECEEF2"));
+	p.drawText(QRectF(left, r.top() + 26, right - left, 26), Qt::AlignLeft | Qt::AlignVCenter, m_valueText);
 
 	// Optional subtext on right
 	if (!m_subText.isEmpty()) {
-		p.setFont(QFont("Segoe UI", 8, QFont::Medium));
-		p.setPen(QColor(120, 134, 158));
-		p.drawText(QRectF(left, r.top() + 34, right - left, 18), Qt::AlignRight | Qt::AlignVCenter, m_subText);
+		p.setFont(ui::uiFont(8, QFont::Normal));
+		p.setPen(QColor("#8E94A3"));
+		p.drawText(QRectF(left, r.top() + 33, right - left, 18), Qt::AlignRight | Qt::AlignVCenter, m_subText);
 	}
 
-	// Bottom visual progress bar
-	const QRectF track(left, r.bottom() - 14, right - left, 6.0);
+	// Thin restrained progress meter
+	const QRectF track(left, r.bottom() - 12, right - left, 4.0);
 	p.setPen(Qt::NoPen);
-	p.setBrush(QColor(28, 34, 54));
-	p.drawRoundedRect(track, 3.0, 3.0);
+	p.setBrush(QColor("#242731"));
+	p.drawRoundedRect(track, 2.0, 2.0);
 
 	if (m_progress01 > 0.01) {
 		QRectF fill = track;
-		fill.setWidth(std::max<qreal>(8.0, track.width() * m_progress01));
-		QLinearGradient grad(fill.topLeft(), fill.topRight());
-		grad.setColorAt(0.0, m_accent.darker(115));
-		grad.setColorAt(1.0, m_accent.lighter(120));
-		p.setBrush(grad);
-		p.drawRoundedRect(fill, 3.0, 3.0);
+		fill.setWidth(std::max<qreal>(6.0, track.width() * m_progress01));
+		p.setBrush(m_accent);
+		p.drawRoundedRect(fill, 2.0, 2.0);
 	}
 }
 
@@ -147,6 +138,16 @@ DonutChartWidget::DonutChartWidget(const QString &title, QWidget *parent)
 	  m_title(title)
 {
 	setMinimumHeight(158);
+	setMouseTracking(true);
+	m_anim = new QPropertyAnimation(this, "animProgress", this);
+	m_anim->setDuration(420);
+	m_anim->setEasingCurve(QEasingCurve::OutCubic);
+}
+
+void DonutChartWidget::setAnimProgress(qreal v)
+{
+	m_animProgress = std::clamp<qreal>(v, 0.0, 1.0);
+	update();
 }
 
 void DonutChartWidget::setData(const QString &centerTop, const QString &centerSub, const QVector<DonutSlice> &slices)
@@ -154,7 +155,69 @@ void DonutChartWidget::setData(const QString &centerTop, const QString &centerSu
 	m_centerTop = centerTop;
 	m_centerSub = centerSub;
 	m_slices = slices;
-	update();
+	m_hoverSlice = -1;
+	m_anim->stop();
+	m_anim->setStartValue(0.0);
+	m_anim->setEndValue(1.0);
+	m_anim->start();
+}
+
+void DonutChartWidget::leaveEvent(QEvent *event)
+{
+	QWidget::leaveEvent(event);
+	if (m_hoverSlice != -1) {
+		m_hoverSlice = -1;
+		update();
+	}
+}
+
+void DonutChartWidget::mouseMoveEvent(QMouseEvent *event)
+{
+	const QPointF pos = event->position();
+	const QPointF center = m_lastRingRect.center();
+	const qreal dx = pos.x() - center.x();
+	const qreal dy = pos.y() - center.y();
+	const qreal dist = std::hypot(dx, dy);
+	const qreal outerR = m_lastRingRect.width() * 0.52;
+	const qreal innerR = outerR * 0.56;
+
+	double total = 0.0;
+	for (const auto &s : m_slices) {
+		if (s.value > 0.0) total += s.value;
+	}
+
+	int hit = -1;
+	if (total > 0.0 && dist >= innerR && dist <= outerR) {
+		// Clockwise angle from 12 o'clock (0..360)
+		double deg = std::atan2(dx, -dy) * (180.0 / 3.14159265358979323846);
+		if (deg < 0.0) deg += 360.0;
+
+		double acc = 0.0;
+		for (int i = 0; i < m_slices.size(); ++i) {
+			if (m_slices[i].value <= 0.0) continue;
+			const double span = (m_slices[i].value / total) * 360.0;
+			if (deg >= acc && deg <= acc + span) {
+				hit = i;
+				break;
+			}
+			acc += span;
+		}
+	}
+
+	if (hit != m_hoverSlice) {
+		m_hoverSlice = hit;
+		update();
+	}
+
+	if (hit >= 0 && hit < m_slices.size() && total > 0.0) {
+		const auto &s = m_slices[hit];
+		const int pct = static_cast<int>(std::round((s.value / total) * 100.0));
+		QToolTip::showText(event->globalPosition().toPoint(),
+				   QStringLiteral("%1: %2 (%3%)").arg(s.label, formatCompactNumber(s.value)).arg(pct),
+				   this);
+	} else {
+		QToolTip::hideText();
+	}
 }
 
 void DonutChartWidget::paintEvent(QPaintEvent *)
@@ -164,14 +227,14 @@ void DonutChartWidget::paintEvent(QPaintEvent *)
 
 	const QRectF r = QRectF(rect()).adjusted(1, 1, -1, -1);
 	QPainterPath card;
-	card.addRoundedRect(r, 10.0, 10.0);
-	p.fillPath(card, QColor(18, 22, 36));
-	p.setPen(QPen(QColor(33, 39, 60), 1.0));
+	card.addRoundedRect(r, 6.0, 6.0);
+	p.fillPath(card, QColor("#181A20"));
+	p.setPen(QPen(QColor("#262933"), 1.0));
 	p.drawPath(card);
 
-	// Title
-	p.setFont(QFont("Segoe UI", 8, QFont::ExtraBold));
-	p.setPen(QColor(148, 163, 184));
+	// Title (sentence case)
+	p.setFont(ui::uiFont(8, QFont::DemiBold));
+	p.setPen(QColor("#8E94A3"));
 	p.drawText(QRectF(r.left() + 12, r.top() + 8, r.width() - 24, 16), Qt::AlignLeft | Qt::AlignVCenter, m_title);
 
 	// Donut geometry on left, legend on right
@@ -179,6 +242,7 @@ void DonutChartWidget::paintEvent(QPaintEvent *)
 	const qreal chartAreaH = r.height() - 40.0;
 	const qreal diameter = std::min<qreal>(chartAreaH, std::min<qreal>(110.0, r.width() * 0.42));
 	const QRectF ringRect(r.left() + 16.0, chartAreaTop + (chartAreaH - diameter) * 0.5, diameter, diameter);
+	m_lastRingRect = ringRect;
 	const qreal strokeW = std::max<qreal>(12.0, diameter * 0.16);
 	const QRectF arcRect = ringRect.adjusted(strokeW * 0.5, strokeW * 0.5, -strokeW * 0.5, -strokeW * 0.5);
 
@@ -195,10 +259,12 @@ void DonutChartWidget::paintEvent(QPaintEvent *)
 
 	if (total > 0.0) {
 		double startAngle = 90.0 * 16.0; // 12 o'clock
-		for (const auto &s : m_slices) {
+		for (int i = 0; i < m_slices.size(); ++i) {
+			const auto &s = m_slices[i];
 			if (s.value <= 0.0) continue;
-			const double span = -(s.value / total) * 360.0 * 16.0;
-			p.setPen(QPen(s.color, strokeW, Qt::SolidLine, Qt::FlatCap));
+			const double span = -(s.value / total) * 360.0 * 16.0 * m_animProgress;
+			const qreal w = (i == m_hoverSlice) ? (strokeW + 3.0) : strokeW;
+			p.setPen(QPen(i == m_hoverSlice ? s.color.lighter(120) : s.color, w, Qt::SolidLine, Qt::FlatCap));
 			p.drawArc(arcRect, static_cast<int>(std::round(startAngle)), static_cast<int>(std::round(span)));
 			startAngle += span;
 		}
@@ -251,13 +317,68 @@ void DonutChartWidget::paintEvent(QPaintEvent *)
 AudienceCurveWidget::AudienceCurveWidget(QWidget *parent) : QWidget(parent)
 {
 	setMinimumHeight(145);
+	setMouseTracking(true);
+	m_anim = new QPropertyAnimation(this, "animProgress", this);
+	m_anim->setDuration(420);
+	m_anim->setEasingCurve(QEasingCurve::OutCubic);
+}
+
+void AudienceCurveWidget::setAnimProgress(qreal v)
+{
+	m_animProgress = std::clamp<qreal>(v, 0.0, 1.0);
+	update();
 }
 
 void AudienceCurveWidget::setSeries(const QVector<CurvePoint> &points, double avgValue)
 {
 	m_points = points;
 	m_avgValue = avgValue;
-	update();
+	m_hoverIdx = -1;
+	m_anim->stop();
+	m_anim->setStartValue(0.0);
+	m_anim->setEndValue(1.0);
+	m_anim->start();
+}
+
+void AudienceCurveWidget::leaveEvent(QEvent *event)
+{
+	QWidget::leaveEvent(event);
+	if (m_hoverIdx != -1) {
+		m_hoverIdx = -1;
+		update();
+	}
+}
+
+void AudienceCurveWidget::mouseMoveEvent(QMouseEvent *event)
+{
+	if (m_renderedPts.size() != m_points.size() || m_points.isEmpty()) {
+		return;
+	}
+	const QPointF pos = event->position();
+	int best = -1;
+	qreal bestDist = 18.0;
+	for (int i = 0; i < m_renderedPts.size(); ++i) {
+		const qreal d = std::hypot(pos.x() - m_renderedPts[i].x(), pos.y() - m_renderedPts[i].y());
+		if (d < bestDist) {
+			bestDist = d;
+			best = i;
+		}
+	}
+
+	if (best != m_hoverIdx) {
+		m_hoverIdx = best;
+		update();
+	}
+
+	if (best >= 0 && best < m_points.size()) {
+		const CurvePoint &pt = m_points[best];
+		const QString plat = pt.isYouTube ? QStringLiteral("YouTube") : QStringLiteral("Twitch");
+		QToolTip::showText(
+			event->globalPosition().toPoint(),
+			QStringLiteral("%1 · %2\n%3 vistas").arg(pt.label, plat, formatCompactNumber(pt.value)), this);
+	} else {
+		QToolTip::hideText();
+	}
 }
 
 void AudienceCurveWidget::paintEvent(QPaintEvent *)
@@ -267,16 +388,16 @@ void AudienceCurveWidget::paintEvent(QPaintEvent *)
 
 	const QRectF r = QRectF(rect()).adjusted(1, 1, -1, -1);
 	QPainterPath card;
-	card.addRoundedRect(r, 10.0, 10.0);
-	p.fillPath(card, QColor(18, 22, 36));
-	p.setPen(QPen(QColor(33, 39, 60), 1.0));
+	card.addRoundedRect(r, 6.0, 6.0);
+	p.fillPath(card, QColor("#181A20"));
+	p.setPen(QPen(QColor("#262933"), 1.0));
 	p.drawPath(card);
 
-	// Title
-	p.setFont(QFont("Segoe UI", 8, QFont::ExtraBold));
-	p.setPen(QColor(148, 163, 184));
+	// Title (sentence case)
+	p.setFont(ui::uiFont(8, QFont::DemiBold));
+	p.setPen(QColor("#8E94A3"));
 	p.drawText(QRectF(r.left() + 12, r.top() + 8, r.width() - 24, 16), Qt::AlignLeft | Qt::AlignVCenter,
-		   "EVOLUCIÓN DE EMISIONES RECIENTES");
+		   "Evolución de emisiones recientes");
 
 	const QRectF plot = r.adjusted(14, 32, -14, -22);
 	if (m_points.size() < 2) {
@@ -303,15 +424,16 @@ void AudienceCurveWidget::paintEvent(QPaintEvent *)
 		p.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y));
 	}
 
-	// Build curve points
+	// Build curve points (animated smoothly from baseline)
 	QVector<QPointF> pts;
 	pts.reserve(m_points.size());
 	for (int i = 0; i < m_points.size(); ++i) {
 		const qreal t = static_cast<qreal>(i) / (m_points.size() - 1);
 		const qreal x = plot.left() + t * plot.width();
-		const qreal y = plot.bottom() - (m_points[i].value / maxVal) * plot.height();
+		const qreal y = plot.bottom() - (m_points[i].value / maxVal) * plot.height() * m_animProgress;
 		pts.push_back(QPointF(x, y));
 	}
+	m_renderedPts = pts;
 
 	// Area fill path
 	QPainterPath linePath;
@@ -329,35 +451,36 @@ void AudienceCurveWidget::paintEvent(QPaintEvent *)
 	areaPath.closeSubpath();
 
 	QLinearGradient areaGrad(plot.topLeft(), plot.bottomLeft());
-	areaGrad.setColorAt(0.0, QColor(139, 92, 246, 110));
-	areaGrad.setColorAt(1.0, QColor(139, 92, 246, 8));
+	areaGrad.setColorAt(0.0, QColor(212, 167, 44, 95));
+	areaGrad.setColorAt(1.0, QColor(212, 167, 44, 6));
 	p.fillPath(areaPath, areaGrad);
 
 	// Average dashed line
 	if (m_avgValue > 0.0 && m_avgValue < maxVal) {
 		const qreal avgY = plot.bottom() - (m_avgValue / maxVal) * plot.height();
-		QPen avgPen(QColor(16, 185, 129, 170), 1.2, Qt::DashLine);
+		QPen avgPen(QColor(46, 182, 125, 170), 1.2, Qt::DashLine);
 		p.setPen(avgPen);
 		p.drawLine(QPointF(plot.left(), avgY), QPointF(plot.right(), avgY));
-		p.setFont(QFont("Segoe UI", 7, QFont::Bold));
-		p.setPen(QColor(52, 211, 153));
+		p.setFont(ui::uiFont(7, QFont::DemiBold));
+		p.setPen(QColor("#5BD6A1"));
 		p.drawText(QRectF(plot.left() + 2, avgY - 13, 120, 12), Qt::AlignLeft,
 			   QStringLiteral("Media: %1").arg(formatCompactNumber(m_avgValue)));
 	}
 
-	// Main curve stroke
-	p.setPen(QPen(QColor(167, 139, 250), 2.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+	// Main curve stroke (Durian Gold)
+	p.setPen(QPen(QColor("#D4A72C"), 2.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
 	p.setBrush(Qt::NoBrush);
 	p.drawPath(linePath);
 
-	// Nodes + peak highlight
+	// Nodes + peak & hover highlight
 	for (int i = 0; i < pts.size(); ++i) {
 		const bool isPeak = (i == peakIdx);
+		const bool isHover = (i == m_hoverIdx);
 		const QColor dotColor = isPeak ? QColor(245, 158, 11)
 					       : (m_points[i].isYouTube ? QColor(239, 68, 68) : QColor(167, 139, 250));
-		p.setPen(QPen(QColor(18, 22, 36), 1.5));
-		p.setBrush(dotColor);
-		const qreal rad = isPeak ? 4.5 : 3.0;
+		p.setPen(QPen(isHover ? Qt::white : QColor(18, 22, 36), isHover ? 2.0 : 1.5));
+		p.setBrush(isHover ? dotColor.lighter(125) : dotColor);
+		const qreal rad = isHover ? 5.5 : (isPeak ? 4.5 : 3.0);
 		p.drawEllipse(pts[i], rad, rad);
 
 		if (isPeak) {
@@ -378,25 +501,13 @@ void AudienceCurveWidget::paintEvent(QPaintEvent *)
 // ─────────────────────────────────────────────────────────────────────────────
 // 4. MAIN VISUAL STATS DOCK WIDGET
 // ─────────────────────────────────────────────────────────────────────────────
-StatsDockWidget::StatsDockWidget(EngineManager *engine, QWidget *parent)
+StatsDockWidget::StatsDockWidget(DurianApiClient *api, QWidget *parent)
 	: QWidget(parent),
-	  m_engine(engine)
+	  m_api(api)
 {
-	setObjectName("stRoot");
+	setProperty("durianRoot", true);
 	setMinimumSize(270, 320);
-
-	setStyleSheet(
-		"QWidget#stRoot { background: #0a0c14; color: #f1f5f9; font-family: 'Segoe UI', sans-serif; }"
-		"QWidget#stHeader { background: #121624; border-bottom: 1px solid #21273c; }"
-		"QLabel#stTitle { color: #f8fafc; font-size: 12px; font-weight: 800; letter-spacing: 0.4px; }"
-		"QLabel#stPill { background: #1c2236; color: #94a3b8; border-radius: 5px; padding: 2px 7px; "
-		"  font-size: 9px; font-weight: 800; }"
-		"QPushButton { background: #141827; color: #94a3b8; border: 1px solid #242b42; border-radius: 6px; "
-		"  padding: 5px 10px; font-size: 11px; font-weight: 800; }"
-		"QPushButton:hover { color: #ffffff; border-color: #6366f1; }"
-		"QPushButton:checked { background: #4c1d95; border-color: #a78bfa; color: #ffffff; }");
-
-	m_net = new QNetworkAccessManager(this);
+	setStyleSheet(ui::consoleBaseStyleSheet());
 
 	auto *outer = new QVBoxLayout(this);
 	outer->setContentsMargins(0, 0, 0, 0);
@@ -404,23 +515,24 @@ StatsDockWidget::StatsDockWidget(EngineManager *engine, QWidget *parent)
 
 	// Header with period selector
 	auto *header = new QWidget(this);
-	header->setObjectName("stHeader");
+	header->setObjectName("durianHeader");
 	auto *hLay = new QHBoxLayout(header);
 	hLay->setContentsMargins(10, 8, 10, 8);
 	hLay->setSpacing(5);
 
-	auto *title = new QLabel("ESTADÍSTICAS", header);
-	title->setObjectName("stTitle");
+	auto *title = new QLabel("Estadísticas", header);
+	title->setObjectName("dockTitle");
 	hLay->addWidget(title);
 
-	m_statusPill = new QLabel("SYNC", header);
-	m_statusPill->setObjectName("stPill");
+	m_statusPill = new QLabel("30d", header);
+	m_statusPill->setObjectName("pillIdle");
 	hLay->addWidget(m_statusPill);
 	hLay->addStretch(1);
 
-	const QVector<std::pair<QString, QString>> periods = {{"7d", "7D"}, {"30d", "30D"}, {"90d", "90D"}};
+	const QVector<std::pair<QString, QString>> periods = {{"7d", "7d"}, {"30d", "30d"}, {"90d", "90d"}};
 	for (const auto &pr : periods) {
 		auto *btn = new QPushButton(pr.second, header);
+		btn->setObjectName("segBtn");
 		btn->setCheckable(true);
 		btn->setChecked(pr.first == m_period);
 		connect(btn, &QPushButton::clicked, this, [this, key = pr.first, btn]() {
@@ -433,6 +545,8 @@ StatsDockWidget::StatsDockWidget(EngineManager *engine, QWidget *parent)
 	}
 
 	auto *refBtn = new QPushButton("↻", header);
+	refBtn->setObjectName("btnQuiet");
+	refBtn->setToolTip("Actualizar estadísticas");
 	connect(refBtn, &QPushButton::clicked, this, &StatsDockWidget::refreshStats);
 	hLay->addWidget(refBtn);
 	outer->addWidget(header);
@@ -444,18 +558,18 @@ StatsDockWidget::StatsDockWidget(EngineManager *engine, QWidget *parent)
 	scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 
 	auto *content = new QWidget(scroll);
-	content->setObjectName("stRoot");
+	content->setProperty("durianRoot", true);
 	auto *root = new QVBoxLayout(content);
 	root->setContentsMargins(10, 10, 10, 10);
-	root->setSpacing(10);
+	root->setSpacing(9);
 
-	// 1. 2x2 Trend Cards with green/red arrows + progress gauges
+	// 1. 2x2 Trend Cards (Broadcast Console palette)
 	auto *kpiGrid = new QGridLayout();
-	kpiGrid->setSpacing(8);
-	m_cardAvgViewers = new TrendCardWidget("AUDIENCIA MEDIA", QColor(139, 92, 246), content);
-	m_cardPeakViewers = new TrendCardWidget("PICO MÁXIMO", QColor(245, 158, 11), content);
-	m_cardFollowers = new TrendCardWidget("SEGUIDORES", QColor(16, 185, 129), content);
-	m_cardViews = new TrendCardWidget("VISTAS DEL PERIODO", QColor(34, 211, 238), content);
+	kpiGrid->setSpacing(7);
+	m_cardAvgViewers = new TrendCardWidget("Audiencia media", QColor("#D4A72C"), content);
+	m_cardPeakViewers = new TrendCardWidget("Pico máximo", QColor("#E5484D"), content);
+	m_cardFollowers = new TrendCardWidget("Seguidores", QColor("#2EB67D"), content);
+	m_cardViews = new TrendCardWidget("Vistas del periodo", QColor("#4EA1F3"), content);
 
 	kpiGrid->addWidget(m_cardAvgViewers, 0, 0);
 	kpiGrid->addWidget(m_cardPeakViewers, 0, 1);
@@ -463,11 +577,11 @@ StatsDockWidget::StatsDockWidget(EngineManager *engine, QWidget *parent)
 	kpiGrid->addWidget(m_cardViews, 1, 1);
 	root->addLayout(kpiGrid);
 
-	// 2. Donut Charts ("Quesitos")
-	m_platformDonut = new DonutChartWidget("REPARTO TWITCH vs YOUTUBE", content);
+	// 2. Donut Charts
+	m_platformDonut = new DonutChartWidget("Reparto Twitch y YouTube", content);
 	root->addWidget(m_platformDonut);
 
-	m_communityDonut = new DonutChartWidget("ACTIVIDAD E INTERACCIÓN", content);
+	m_communityDonut = new DonutChartWidget("Actividad e interacción", content);
 	root->addWidget(m_communityDonut);
 
 	// 3. Audience Area Curve
@@ -494,33 +608,22 @@ StatsDockWidget::StatsDockWidget(EngineManager *engine, QWidget *parent)
 	connect(m_refreshTimer, &QTimer::timeout, this, &StatsDockWidget::refreshStats);
 	m_refreshTimer->start();
 
-	QTimer::singleShot(1800, this, &StatsDockWidget::refreshStats);
+	if (m_api) {
+		connect(m_api, &DurianApiClient::channelLoginResolved, this, [this](const QString &) { refreshStats(); });
+		connect(m_api, &DurianApiClient::engineReady, this, &StatsDockWidget::refreshStats);
+		if (m_api->isEngineReady()) {
+			refreshStats();
+		}
+	}
 }
 
 void StatsDockWidget::refreshStats()
 {
-	if (!m_engine || !m_engine->isRunning()) return;
-	const QString base = m_engine->baseUrl();
+	if (!m_api || !m_api->isEngineReady()) return;
 
-	if (m_channelLogin.isEmpty()) {
-		QNetworkRequest req(QUrl(base + "/auth/status"));
-		if (!m_engine->localApiToken().isEmpty()) {
-			req.setRawHeader("x-local-token", m_engine->localApiToken().toUtf8());
-		}
-		QNetworkReply *r = m_net->get(req);
-		connect(r, &QNetworkReply::finished, this, [this, r]() {
-			if (r->error() == QNetworkReply::NoError) {
-				const QJsonObject obj = QJsonDocument::fromJson(r->readAll()).object();
-				const QString login = obj.value("user").toObject().value("login").toString();
-				if (!login.isEmpty()) {
-					m_channelLogin = login;
-					fetchOverview();
-				} else {
-					m_statusPill->setText("SIN CANAL");
-				}
-			}
-			r->deleteLater();
-		});
+	if (m_api->channelLogin().isEmpty()) {
+		m_statusPill->setText("SIN CANAL");
+		m_api->refreshChannelLogin();
 		return;
 	}
 
@@ -529,17 +632,13 @@ void StatsDockWidget::refreshStats()
 
 void StatsDockWidget::fetchOverview()
 {
-	if (m_channelLogin.isEmpty() || !m_engine) return;
+	if (!m_api) return;
+	const QString login = m_api->channelLogin();
+	if (login.isEmpty()) return;
 	m_statusPill->setText("CARGANDO...");
 
-	const QString url = QStringLiteral("%1/kpi/overview/%2?period=%3&platform=multi")
-				    .arg(m_engine->baseUrl(), m_channelLogin, m_period);
-	QNetworkRequest req{QUrl(url)};
-	if (!m_engine->localApiToken().isEmpty()) {
-		req.setRawHeader("x-local-token", m_engine->localApiToken().toUtf8());
-	}
-
-	QNetworkReply *reply = m_net->get(req);
+	const QString path = QStringLiteral("/kpi/overview/%1?period=%2&platform=multi").arg(login, m_period);
+	QNetworkReply *reply = m_api->get(path);
 	connect(reply, &QNetworkReply::finished, this, [this, reply]() {
 		if (reply->error() != QNetworkReply::NoError) {
 			m_statusPill->setText("OFFLINE");

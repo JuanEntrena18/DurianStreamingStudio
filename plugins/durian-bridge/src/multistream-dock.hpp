@@ -1,6 +1,6 @@
 /******************************************************************************
     Durian Streaming Studio — 100% Native Qt 6 Multistream RTMP Dock
-    Broadcast-grade UI with edit mode, key visibility toggle & no-flicker sync
+    Broadcast-grade UI with edit mode, key visibility toggle & in-place updates
     Copyright (C) 2026 Cyber Haute Couture
     License: GPL-2.0-or-later
 ******************************************************************************/
@@ -9,6 +9,8 @@
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QHash>
+#include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
@@ -27,9 +29,28 @@ public:
 	explicit MultistreamDockWidget(MultistreamManager *manager, QWidget *parent = nullptr);
 	~MultistreamDockWidget() override = default;
 
-	void refreshTargets(bool force = false);
+	void refreshTargets();
 
 private:
+	struct TargetCardWidgets {
+		QWidget *card = nullptr;
+		QLabel *pill = nullptr;
+		QLabel *titleLbl = nullptr;
+		QLabel *metaLbl = nullptr;
+		QLabel *errLbl = nullptr;
+		QPushButton *actionBtn = nullptr;
+		QPushButton *editBtn = nullptr;
+
+		QString platform;
+		QString name;
+		QString server;
+		bool autoStart = true;
+		bool starting = false;
+		bool active = false;
+	};
+
+	TargetCardWidgets createTargetCard(const QString &id);
+	void updateTargetCard(TargetCardWidgets &w, const QJsonObject &o, bool mainLive);
 	void handleSaveTarget();
 	void openFormForEdit(const QString &id, const QString &platform, const QString &name, const QString &server,
 			     bool autoStart);
@@ -38,6 +59,7 @@ private:
 	MultistreamManager *m_manager = nullptr;
 	QLabel *m_mainStreamLbl = nullptr;
 	QLabel *m_feedbackLbl = nullptr;
+	QLabel *m_emptyLbl = nullptr;
 	QPushButton *m_toggleAddBtn = nullptr;
 	QPushButton *m_startAllBtn = nullptr;
 	QPushButton *m_stopAllBtn = nullptr;
@@ -54,7 +76,7 @@ private:
 	QPushButton *m_saveBtn = nullptr;
 
 	QString m_editingId;
-	QString m_lastSignature;
+	QHash<QString, TargetCardWidgets> m_cards;
 	QTimer *m_pollTimer = nullptr;
 };
 

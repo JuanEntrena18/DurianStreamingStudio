@@ -1,96 +1,1260 @@
 /******************************************************************************
-    Durian Streaming Studio — Quick Onboarding & Setup Assistant Dialog
+    Durian Streaming Studio — Interactive First-Run Onboarding & Setup Tutorial
+    Guided setup for Twitch, YouTube, Durian Overlay & Native Docks Map
     Copyright (C) 2026 Cyber Haute Couture
     License: GPL-2.0-or-later
 ******************************************************************************/
 
 #include "onboarding-dialog.hpp"
+#include "durian-api-client.hpp"
 #include "durian-config.hpp"
+#include "durian-ui-kit.hpp"
 #include "engine-manager.hpp"
+#include "scene-injector.hpp"
 
+#include <QApplication>
+#include <QCheckBox>
+#include <QClipboard>
+#include <QDesktopServices>
+#include <QDir>
+#include <QFileInfo>
+#include <QFrame>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QIcon>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLabel>
+#include <QLineEdit>
+#include <QLinearGradient>
+#include <QNetworkReply>
+#include <QPainter>
+#include <QPainterPath>
 #include <QPushButton>
+#include <QScrollArea>
+#include <QSettings>
+#include <QStackedWidget>
+#include <QTimer>
+#include <QUrl>
 #include <QVBoxLayout>
 
 namespace durian {
 
-OnboardingDialog::OnboardingDialog(EngineManager *engine, Callbacks callbacks, QWidget *parent) : QDialog(parent)
+namespace {
+
+constexpr const char *kSettingsOrg = "CyberHauteCouture";
+constexpr const char *kSettingsApp = "DurianStreamingStudio";
+constexpr const char *kDontShowKey = "onboarding/dontShowOnStartup";
+constexpr const char *kBuyMeACoffeeUrl = "https://buymeacoffee.com/jentrena";
+constexpr const char *kPayPalUrl = "https://paypal.me/jentrena";
+constexpr const char *kGitHubUrl = "https://github.com/JuanEntrena18/DurianStreamingStudio";
+
+constexpr const char *kCoffeeSvg =
+	"<path d='M18 8h1a4 4 0 0 1 0 8h-1' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/>"
+	"<path d='M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z' fill='none' stroke='currentColor' stroke-width='2' stroke-linejoin='round'/>"
+	"<line x1='6' y1='2' x2='6' y2='5' stroke='currentColor' stroke-width='2' stroke-linecap='round'/>"
+	"<line x1='10' y1='2' x2='10' y2='5' stroke='currentColor' stroke-width='2' stroke-linecap='round'/>"
+	"<line x1='14' y1='2' x2='14' y2='5' stroke='currentColor' stroke-width='2' stroke-linecap='round'/>";
+
+constexpr const char *kPayPalSvg =
+	"<path d='M7.076 21.337H2.47a.641.641 0 0 1-.633-.74L4.944.901C5.026.382 5.474 0 5.998 0h7.46"
+	"c2.57 0 4.578.543 5.69 1.81 1.01 1.15 1.304 2.42 1.012 4.287-.023.143-.047.288-.077.437"
+	"-.983 5.05-4.349 6.797-8.647 6.797h-2.19c-.524 0-.968.382-1.05.9l-1.12 7.106z' fill='currentColor'/>";
+
+QPixmap loadDonationQrPixmap(EngineManager *engine)
 {
-	setWindowTitle("Durian Streaming Studio · Inicio Rápido");
-	setMinimumWidth(480);
-	setStyleSheet(
-		"QDialog { background: #090814; color: #f1f5f9; }"
-		"QLabel#title { font-size: 18px; font-weight: 800; color: #ffffff; }"
-		"QLabel#subtitle { font-size: 12px; color: #94a3b8; }"
-		"QLabel#pill { background: rgba(124,58,237,55); color: #d8b4fe; border: 1px solid rgba(139,92,246,120); border-radius: 10px; padding: 3px 10px; font-size: 11px; font-weight: 700; }"
-		"QPushButton { background: #16142a; color: #f1f5f9; border: 1px solid #2e2950; border-radius: 8px; padding: 10px 14px; font-size: 12px; font-weight: 600; text-align: left; }"
-		"QPushButton:hover { background: #231f42; border-color: #8b5cf6; }"
-		"QPushButton#primary { background: #7c3aed; border-color: #a78bfa; color: #ffffff; text-align: center; }");
+	if (!engine) return {};
+	const QString distDir = engine->frontendDistDir();
+	if (distDir.isEmpty()) return {};
+	const QString qrPath = QDir(distDir).filePath(QStringLiteral("qr-code.png"));
+	if (!QFileInfo::exists(qrPath)) return {};
+	return QPixmap(qrPath);
+}
 
-	auto *layout = new QVBoxLayout(this);
-	layout->setContentsMargins(22, 20, 22, 20);
-	layout->setSpacing(12);
-
-	auto *headerRow = new QHBoxLayout();
-	headerRow->setSpacing(10);
-	auto *logoLbl = new QLabel(this);
-	const QPixmap logoPix = QIcon(":/res/images/obs.png").pixmap(34, 34);
-	if (!logoPix.isNull()) {
-		logoLbl->setPixmap(logoPix);
-		logoLbl->setFixedSize(34, 34);
-		headerRow->addWidget(logoLbl);
+// Crisp Durian OBS logo badge painted with studio ring
+class DurianLogoBadge : public QWidget {
+public:
+	explicit DurianLogoBadge(int sizePx, QWidget *parent = nullptr) : QWidget(parent), m_size(sizePx)
+	{
+		setFixedSize(sizePx, sizePx);
+		m_logo = QIcon(":/res/images/obs.png").pixmap(sizePx - 12, sizePx - 12);
 	}
-	auto *titleLbl = new QLabel(QString::fromUtf8(kProductName), this);
-	titleLbl->setObjectName("title");
-	headerRow->addWidget(titleLbl);
-	headerRow->addStretch(1);
 
-	auto *pill = new QLabel(QString("v%1 · %2").arg(kVersion, QString::fromUtf8(kEdition).toUpper()), this);
-	pill->setObjectName("pill");
-	headerRow->addWidget(pill);
-	layout->addLayout(headerRow);
+protected:
+	void paintEvent(QPaintEvent *) override
+	{
+		QPainter p(this);
+		p.setRenderHint(QPainter::Antialiasing, true);
+		p.setRenderHint(QPainter::SmoothPixmapTransform, true);
 
-	const QString engineStatus =
-		(engine && engine->isRunning())
-			? QString("Motor local activo en %1 · Tema recomendado: Ajustes → Apariencia → Durian Obsidian")
-				  .arg(engine->baseUrl())
-			: QString("Motor local listo · Activa el tema 'Durian Obsidian' en Ajustes → Apariencia");
-	auto *subLbl = new QLabel(engineStatus, this);
-	subLbl->setObjectName("subtitle");
-	subLbl->setWordWrap(true);
-	layout->addWidget(subLbl);
+		const QRectF r = QRectF(rect()).adjusted(1.5, 1.5, -1.5, -1.5);
+		QLinearGradient bg(r.topLeft(), r.bottomRight());
+		bg.setColorAt(0.0, QColor("#1A261C"));
+		bg.setColorAt(1.0, QColor("#14171D"));
 
-	auto *btnImport = new QPushButton("1. Importar escenas y perfiles desde OBS Studio (sin sobrescribir nada)", this);
-	connect(btnImport, &QPushButton::clicked, this, [cb = callbacks.onImportObs]() {
-		if (cb) cb();
+		p.setBrush(bg);
+		p.setPen(QPen(QColor("#D4A72C"), 1.5));
+		p.drawRoundedRect(r, 14.0, 14.0);
+
+		if (!m_logo.isNull()) {
+			const int pad = 6;
+			const QRect target(pad, pad, m_size - pad * 2, m_size - pad * 2);
+			p.drawPixmap(target, m_logo);
+		}
+	}
+
+private:
+	int m_size = 56;
+	QPixmap m_logo;
+};
+
+// Visual 16:9 broadcast stage preview showing how Durian Overlay layers on top of a scene
+class OverlayPreviewWidget : public QWidget {
+public:
+	explicit OverlayPreviewWidget(QWidget *parent = nullptr) : QWidget(parent)
+	{
+		setFixedHeight(148);
+		setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+	}
+
+protected:
+	void paintEvent(QPaintEvent *) override
+	{
+		QPainter p(this);
+		p.setRenderHint(QPainter::Antialiasing, true);
+
+		const QRectF r = QRectF(rect()).adjusted(1, 1, -1, -1);
+		QLinearGradient bg(r.topLeft(), r.bottomRight());
+		bg.setColorAt(0.0, QColor("#141720"));
+		bg.setColorAt(1.0, QColor("#0E1016"));
+		p.setBrush(bg);
+		p.setPen(QPen(QColor("#262933"), 1.0));
+		p.drawRoundedRect(r, 8.0, 8.0);
+
+		// Subtle 16:9 inner safe-frame
+		const QRectF stage = r.adjusted(12, 12, -12, -12);
+		p.setPen(QPen(QColor(255, 255, 255, 18), 1.0, Qt::DashLine));
+		p.setBrush(Qt::NoBrush);
+		p.drawRoundedRect(stage, 4.0, 4.0);
+
+		// Top-center alert banner mock
+		const QRectF alertBox(stage.center().x() - 96, stage.top() + 8, 192, 30);
+		p.setPen(QPen(QColor("#D4A72C"), 1.2));
+		p.setBrush(QColor(24, 26, 32, 235));
+		p.drawRoundedRect(alertBox, 5.0, 5.0);
+		p.setPen(QColor("#D4A72C"));
+		p.setFont(ui::uiFont(8, QFont::Bold));
+		p.drawText(alertBox.adjusted(8, 0, -8, 0), Qt::AlignVCenter | Qt::AlignLeft, "NUEVA SUB  ·  Durian Overlay");
+
+		// Bottom-left webcam frame mock
+		const QRectF camBox(stage.left() + 10, stage.bottom() - 56, 86, 48);
+		p.setPen(QPen(QColor("#2EB67D"), 1.2));
+		p.setBrush(QColor(22, 28, 30, 220));
+		p.drawRoundedRect(camBox, 5.0, 5.0);
+		p.setPen(QColor("#8E94A3"));
+		p.setFont(ui::uiFont(7, QFont::Medium));
+		p.drawText(camBox, Qt::AlignCenter, "Tu cámara");
+
+		// Right-side chat / widgets mock
+		const QRectF chatBox(stage.right() - 102, stage.top() + 46, 92, 68);
+		p.setPen(QPen(QColor("#4EA1F3"), 1.0));
+		p.setBrush(QColor(18, 22, 30, 220));
+		p.drawRoundedRect(chatBox, 5.0, 5.0);
+		p.setPen(QColor("#A3B1C6"));
+		p.drawText(chatBox.adjusted(6, 5, -6, -5), Qt::AlignTop | Qt::AlignLeft,
+			   "Chat en vivo\nWidgets\nAlertas");
+
+		// Center label
+		p.setPen(QColor("#5C6374"));
+		p.setFont(ui::uiFont(8, QFont::Medium));
+		p.drawText(stage.adjusted(0, 20, 0, 0), Qt::AlignCenter, "Escena activa · 1920×1080 transparente");
+	}
+};
+
+} // namespace
+
+bool OnboardingDialog::shouldShowOnStartup()
+{
+	QSettings s(kSettingsOrg, kSettingsApp);
+	return !s.value(kDontShowKey, false).toBool();
+}
+
+void OnboardingDialog::setDontShowOnStartup(bool dontShow)
+{
+	QSettings s(kSettingsOrg, kSettingsApp);
+	s.setValue(kDontShowKey, dontShow);
+}
+
+OnboardingDialog::OnboardingDialog(EngineManager *engine, DurianApiClient *api, Callbacks callbacks, QWidget *parent)
+	: QDialog(parent),
+	  m_engine(engine),
+	  m_api(api),
+	  m_callbacks(std::move(callbacks))
+{
+	setWindowTitle("Durian Streaming Studio — Tutorial interactivo");
+	setWindowIcon(QIcon(":/res/images/obs.png"));
+	setMinimumSize(780, 560);
+	resize(840, 600);
+
+	setStyleSheet(
+		ui::consoleBaseStyleSheet() +
+		"QDialog { background: #111216; color: #ECEEF2; }"
+		"QWidget#sidebar { background: #15171D; border-right: 1px solid #262933; }"
+		"QWidget#footerBar { background: #15171D; border-top: 1px solid #262933; }"
+		"QLabel#heroTitle { font-size: 20px; font-weight: 700; color: #ECEEF2; }"
+		"QLabel#stepTitle { font-size: 18px; font-weight: 700; color: #ECEEF2; }"
+		"QLabel#stepLead { font-size: 12px; color: #8E94A3; }"
+		"QLabel#brandTitle { font-size: 14px; font-weight: 700; color: #ECEEF2; }"
+		"QLabel#brandVer { font-size: 11px; color: #D4A72C; font-weight: 600; }"
+		"QPushButton#stepNav { background: transparent; color: #A6ACBC; border: 1px solid transparent; "
+		"  border-radius: 6px; padding: 9px 10px; font-size: 12px; font-weight: 600; text-align: left; }"
+		"QPushButton#stepNav:hover { background: #1D2028; color: #ECEEF2; }"
+		"QPushButton#stepNavActive { background: #1E212A; color: #ECEEF2; border: 1px solid #D4A72C; "
+		"  border-radius: 6px; padding: 9px 10px; font-size: 12px; font-weight: 700; text-align: left; }"
+		"QPushButton#btnTwitch { background: #2D1E52; border: 1px solid #7B4CE2; color: #FFFFFF; "
+		"  font-weight: 700; padding: 8px 14px; }"
+		"QPushButton#btnTwitch:hover { background: #3B286B; }"
+		"QPushButton#btnYouTube { background: #3A1619; border: 1px solid #E5484D; color: #FFFFFF; "
+		"  font-weight: 700; padding: 8px 14px; }"
+		"QPushButton#btnYouTube:hover { background: #4F1D21; }"
+		"QPushButton#btnBmc { background: #332A12; border: 1px solid #D4A72C; color: #FDE68A; "
+		"  font-weight: 700; padding: 7px 12px; border-radius: 5px; }"
+		"QPushButton#btnBmc:hover { background: #453816; color: #FFFFFF; }"
+		"QPushButton#btnPayPal { background: #12263D; border: 1px solid #2B82D9; color: #DCEEFF; "
+		"  font-weight: 700; padding: 7px 12px; border-radius: 5px; }"
+		"QPushButton#btnPayPal:hover { background: #193554; color: #FFFFFF; }"
+		"QPushButton#dockTile { background: #181A20; border: 1px solid #262933; border-radius: 6px; "
+		"  padding: 9px 10px; text-align: left; color: #ECEEF2; }"
+		"QPushButton#dockTile:hover { background: #20232C; border-color: #D4A72C; }"
+		"QFrame#infoStrip { background: #181A20; border: 1px solid #262933; border-radius: 6px; }"
+		"QFrame#donateStrip { background: #171A21; border: 1px solid #2E3240; border-radius: 6px; }"
+		"QLabel#codeUrl { background: #111216; border: 1px solid #262933; border-radius: 4px; "
+		"  padding: 5px 8px; color: #D4A72C; font-size: 11px; }"
+		"QCheckBox { color: #C7CBD6; font-size: 12px; spacing: 8px; }");
+
+	auto *root = new QVBoxLayout(this);
+	root->setContentsMargins(0, 0, 0, 0);
+	root->setSpacing(0);
+
+	// Main split body: Left rail + Right interactive step stack
+	auto *bodyRow = new QHBoxLayout();
+	bodyRow->setContentsMargins(0, 0, 0, 0);
+	bodyRow->setSpacing(0);
+
+	bodyRow->addWidget(buildSidebar());
+
+	auto *rightCol = new QWidget(this);
+	auto *rightLay = new QVBoxLayout(rightCol);
+	rightLay->setContentsMargins(24, 20, 24, 14);
+	rightLay->setSpacing(10);
+
+	m_stack = new QStackedWidget(rightCol);
+	m_stack->addWidget(buildStepWelcome());
+	m_stack->addWidget(buildStepAccounts());
+	m_stack->addWidget(buildStepOverlay());
+	m_stack->addWidget(buildStepDocksMap());
+	m_stack->addWidget(buildStepReady());
+	rightLay->addWidget(m_stack, 1);
+
+	// Inline feedback strip
+	m_feedbackLabel = new QLabel(rightCol);
+	m_feedbackLabel->setAlignment(Qt::AlignCenter);
+	m_feedbackLabel->setWordWrap(true);
+	m_feedbackLabel->hide();
+	rightLay->addWidget(m_feedbackLabel);
+
+	bodyRow->addWidget(rightCol, 1);
+	root->addLayout(bodyRow, 1);
+
+	// Footer bar: "Don't show again" checkbox + Prev/Next navigation
+	auto *footer = new QWidget(this);
+	footer->setObjectName("footerBar");
+	auto *footLay = new QHBoxLayout(footer);
+	footLay->setContentsMargins(18, 12, 20, 12);
+	footLay->setSpacing(10);
+
+	m_dontShowCheck = new QCheckBox("No volver a mostrar este tutorial al iniciar", footer);
+	m_dontShowCheck->setChecked(!shouldShowOnStartup());
+	connect(m_dontShowCheck, &QCheckBox::toggled, this,
+		[](bool checked) { setDontShowOnStartup(checked); });
+	footLay->addWidget(m_dontShowCheck);
+
+	footLay->addStretch(1);
+
+	m_prevBtn = new QPushButton("Anterior", footer);
+	m_prevBtn->setObjectName("btnQuiet");
+	m_prevBtn->setMinimumWidth(96);
+	connect(m_prevBtn, &QPushButton::clicked, this, [this]() { goToStep(m_currentStep - 1); });
+	footLay->addWidget(m_prevBtn);
+
+	m_nextBtn = new QPushButton("Siguiente", footer);
+	m_nextBtn->setObjectName("btnAccent");
+	m_nextBtn->setMinimumWidth(130);
+	connect(m_nextBtn, &QPushButton::clicked, this, [this]() {
+		if (m_currentStep >= 4) {
+			setDontShowOnStartup(m_dontShowCheck->isChecked());
+			accept();
+		} else {
+			goToStep(m_currentStep + 1);
+		}
 	});
-	layout->addWidget(btnImport);
+	footLay->addWidget(m_nextBtn);
 
-	auto *btnAuth = new QPushButton("2. Conectar Twitch y YouTube Live (Configuración)", this);
-	connect(btnAuth, &QPushButton::clicked, this, [cb = callbacks.onOpenConfig]() {
-		if (cb) cb();
+	root->addWidget(footer);
+
+	m_feedbackTimer = new QTimer(this);
+	m_feedbackTimer->setSingleShot(true);
+	connect(m_feedbackTimer, &QTimer::timeout, m_feedbackLabel, &QWidget::hide);
+
+	// Live OAuth & engine status polling while dialog is open
+	m_authPollTimer = new QTimer(this);
+	m_authPollTimer->setInterval(2500);
+	connect(m_authPollTimer, &QTimer::timeout, this, &OnboardingDialog::pollAccountStatus);
+	m_authPollTimer->start();
+
+	m_twitchPollTimer = new QTimer(this);
+	m_twitchPollTimer->setInterval(5000);
+	connect(m_twitchPollTimer, &QTimer::timeout, this, &OnboardingDialog::pollTwitchDeviceLogin);
+
+	if (m_engine) {
+		connect(m_engine, &EngineManager::engineReady, this, [this](uint16_t) { pollAccountStatus(); });
+	}
+
+	goToStep(0);
+	pollAccountStatus();
+}
+
+OnboardingDialog::~OnboardingDialog() = default;
+
+QWidget *OnboardingDialog::buildSidebar()
+{
+	auto *rail = new QWidget(this);
+	rail->setObjectName("sidebar");
+	rail->setFixedWidth(226);
+
+	auto *lay = new QVBoxLayout(rail);
+	lay->setContentsMargins(16, 20, 16, 16);
+	lay->setSpacing(10);
+
+	// Durian OBS Brand Header
+	auto *brandRow = new QHBoxLayout();
+	brandRow->setSpacing(10);
+	brandRow->addWidget(new DurianLogoBadge(50, rail));
+
+	auto *brandText = new QVBoxLayout();
+	brandText->setSpacing(2);
+	auto *nameLbl = new QLabel("Durian OBS", rail);
+	nameLbl->setObjectName("brandTitle");
+	brandText->addWidget(nameLbl);
+
+	auto *verLbl = new QLabel(QString("v%1 · %2").arg(kVersion, QString::fromUtf8(kEdition)), rail);
+	verLbl->setObjectName("brandVer");
+	brandText->addWidget(verLbl);
+	brandRow->addLayout(brandText, 1);
+	lay->addLayout(brandRow);
+
+	auto *sep = new QFrame(rail);
+	sep->setFrameShape(QFrame::HLine);
+	sep->setStyleSheet("background: #262933; max-height: 1px; border: none;");
+	lay->addWidget(sep);
+	lay->addSpacing(4);
+
+	static constexpr const char *kStepLabels[5] = {
+		"1. Bienvenida",
+		"2. Twitch y YouTube",
+		"3. Overlay de Durian",
+		"4. Mapa de paneles",
+		"5. Chat y listo",
+	};
+
+	for (int i = 0; i < 5; ++i) {
+		auto *row = new QHBoxLayout();
+		row->setSpacing(6);
+
+		auto *dot = new QLabel("●", rail);
+		dot->setFixedWidth(14);
+		dot->setAlignment(Qt::AlignCenter);
+		dot->setStyleSheet("color: #3A3F4D; font-size: 10px;");
+		m_stepDots[i] = dot;
+
+		auto *btn = new QPushButton(QString::fromUtf8(kStepLabels[i]), rail);
+		btn->setObjectName("stepNav");
+		btn->setCursor(Qt::PointingHandCursor);
+		connect(btn, &QPushButton::clicked, this, [this, i]() { goToStep(i); });
+		m_stepButtons[i] = btn;
+
+		row->addWidget(dot);
+		row->addWidget(btn, 1);
+		lay->addLayout(row);
+	}
+
+	lay->addStretch(1);
+
+	auto *tip = new QLabel("Puedes abrir esta guía cuando quieras en Herramientas → Durian: Tutorial interactivo.", rail);
+	tip->setObjectName("mutedText");
+	tip->setWordWrap(true);
+	lay->addWidget(tip);
+
+	return rail;
+}
+
+QWidget *OnboardingDialog::buildStepWelcome()
+{
+	auto *page = new QWidget(this);
+	auto *lay = new QVBoxLayout(page);
+	lay->setContentsMargins(0, 0, 0, 0);
+	lay->setSpacing(14);
+
+	// Hero card with large Durian OBS logo
+	auto *hero = new QFrame(page);
+	hero->setObjectName("infoStrip");
+	auto *heroLay = new QHBoxLayout(hero);
+	heroLay->setContentsMargins(16, 16, 16, 16);
+	heroLay->setSpacing(16);
+
+	heroLay->addWidget(new DurianLogoBadge(74, hero));
+
+	auto *heroTxt = new QVBoxLayout();
+	heroTxt->setSpacing(5);
+	auto *title = new QLabel("Bienvenido a Durian Streaming Studio", hero);
+	title->setObjectName("heroTitle");
+	heroTxt->addWidget(title);
+
+	auto *desc = new QLabel(
+		"En menos de 2 minutos dejarás conectadas tus cuentas de Twitch y YouTube, "
+		"añadirás el Overlay de Durian a tu escena y conocerás dónde está cada panel nativo.",
+		hero);
+	desc->setObjectName("stepLead");
+	desc->setWordWrap(true);
+	heroTxt->addWidget(desc);
+
+	auto *statusRow = new QHBoxLayout();
+	statusRow->setSpacing(8);
+	m_enginePill = new QLabel("Iniciando motor local...", hero);
+	m_enginePill->setObjectName("pillWarn");
+	statusRow->addWidget(m_enginePill);
+	statusRow->addStretch(1);
+	heroTxt->addLayout(statusRow);
+
+	heroLay->addLayout(heroTxt, 1);
+	lay->addWidget(hero);
+
+	// 3 quick highlights of what's included
+	auto *grid = new QGridLayout();
+	grid->setSpacing(10);
+
+	auto makeFeatureCard = [&](const QString &heading, const QString &body) {
+		auto *card = new QFrame(page);
+		card->setObjectName("infoStrip");
+		auto *cLay = new QVBoxLayout(card);
+		cLay->setContentsMargins(12, 10, 12, 10);
+		cLay->setSpacing(4);
+		auto *h = new QLabel(heading, card);
+		h->setObjectName("dockTitle");
+		auto *b = new QLabel(body, card);
+		b->setObjectName("mutedText");
+		b->setWordWrap(true);
+		cLay->addWidget(h);
+		cLay->addWidget(b);
+		return card;
+	};
+
+	grid->addWidget(makeFeatureCard("Twitch + YouTube en un sitio",
+					"Chat multistream, alertas, comandos y título sincronizados desde OBS."),
+			0, 0);
+	grid->addWidget(makeFeatureCard("Overlays en 1 clic",
+					"Inyecta el Overlay de Durian o elige entre +130 diseños sin copiar URLs."),
+			0, 1);
+	grid->addWidget(makeFeatureCard("100% nativo y ligero",
+					"Paneles Qt 6 sin ventanas pesadas de navegador y con chat transparente + TTS."),
+			1, 0);
+	grid->addWidget(makeFeatureCard("Tema Durian Obsidian",
+					"Actívalo en Ajustes → Apariencia → Durian Obsidian para unificar toda la consola."),
+			1, 1);
+	lay->addLayout(grid);
+
+	// Optional migration strip for existing OBS users
+	auto *migrateStrip = new QFrame(page);
+	migrateStrip->setObjectName("infoStrip");
+	auto *migLay = new QHBoxLayout(migrateStrip);
+	migLay->setContentsMargins(12, 10, 12, 10);
+	migLay->setSpacing(10);
+
+	auto *migLbl = new QLabel("¿Ya usabas OBS Studio? Importa tus escenas y perfiles sin perder nada.", migrateStrip);
+	migLbl->setWordWrap(true);
+	migLay->addWidget(migLbl, 1);
+
+	auto *importBtn = new QPushButton("Importar de OBS", migrateStrip);
+	connect(importBtn, &QPushButton::clicked, this, [this]() {
+		if (m_callbacks.onImportObs) {
+			m_callbacks.onImportObs();
+			flashFeedback("Asistente de importación de OBS abierto");
+		}
 	});
-	layout->addWidget(btnAuth);
+	migLay->addWidget(importBtn);
+	lay->addWidget(migrateStrip);
 
-	auto *btnChat = new QPushButton("3. Abrir / Cerrar Chat Transparente sobre juegos (Ctrl+Shift+T)", this);
-	connect(btnChat, &QPushButton::clicked, this, [cb = callbacks.onToggleTransparentChat]() {
-		if (cb) cb();
+	// Support & Donations strip (Buy Me a Coffee + QR, PayPal, GitHub)
+	auto *donateStrip = new QFrame(page);
+	donateStrip->setObjectName("donateStrip");
+	auto *donLay = new QHBoxLayout(donateStrip);
+	donLay->setContentsMargins(12, 10, 12, 10);
+	donLay->setSpacing(12);
+
+	const QPixmap qrPix = loadDonationQrPixmap(m_engine);
+	if (!qrPix.isNull()) {
+		auto *qrLbl = new QLabel(donateStrip);
+		qrLbl->setFixedSize(64, 64);
+		qrLbl->setAlignment(Qt::AlignCenter);
+		qrLbl->setStyleSheet("background: #FFFFFF; border-radius: 6px; padding: 3px;");
+		qrLbl->setPixmap(qrPix.scaled(58, 58, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+		qrLbl->setToolTip("Escanea para invitar un café en buymeacoffee.com/jentrena");
+		donLay->addWidget(qrLbl);
+	}
+
+	auto *donBody = new QVBoxLayout();
+	donBody->setSpacing(6);
+	auto *donTitle = new QLabel("Apoya el desarrollo de Durian OBS", donateStrip);
+	donTitle->setObjectName("dockTitle");
+	donBody->addWidget(donTitle);
+
+	auto *donDesc = new QLabel(
+		"Proyecto gratuito y de código abierto. Si te ayuda en tus directos, puedes apoyar su desarrollo:",
+		donateStrip);
+	donDesc->setObjectName("mutedText");
+	donDesc->setWordWrap(true);
+	donBody->addWidget(donDesc);
+
+	auto *donBtns = new QHBoxLayout();
+	donBtns->setSpacing(7);
+
+	auto *bmcBtn = new QPushButton("Invítame un café", donateStrip);
+	bmcBtn->setObjectName("btnBmc");
+	bmcBtn->setIcon(ui::svgIcon(kCoffeeSvg, QColor("#FDE68A"), 15));
+	bmcBtn->setToolTip(QString::fromUtf8(kBuyMeACoffeeUrl));
+	connect(bmcBtn, &QPushButton::clicked, this, [this]() {
+		QDesktopServices::openUrl(QUrl(QString::fromUtf8(kBuyMeACoffeeUrl)));
+		flashFeedback("Abriendo buymeacoffee.com/jentrena — ¡gracias por apoyar Durian OBS!");
 	});
-	layout->addWidget(btnChat);
+	donBtns->addWidget(bmcBtn);
 
-	auto *btnHub = new QPushButton("4. Abrir Durian Studio Hub completo", this);
-	connect(btnHub, &QPushButton::clicked, this, [cb = callbacks.onOpenHub]() {
-		if (cb) cb();
+	auto *ppBtn = new QPushButton("Donar con PayPal", donateStrip);
+	ppBtn->setObjectName("btnPayPal");
+	ppBtn->setIcon(ui::svgIcon(kPayPalSvg, QColor("#60A5FA"), 14));
+	ppBtn->setToolTip(QString::fromUtf8(kPayPalUrl));
+	connect(ppBtn, &QPushButton::clicked, this, [this]() {
+		QDesktopServices::openUrl(QUrl(QString::fromUtf8(kPayPalUrl)));
+		flashFeedback("Abriendo paypal.me/jentrena — ¡gracias por apoyar Durian OBS!");
 	});
-	layout->addWidget(btnHub);
+	donBtns->addWidget(ppBtn);
 
-	auto *closeBtn = new QPushButton("Empezar a emitir", this);
-	closeBtn->setObjectName("primary");
-	connect(closeBtn, &QPushButton::clicked, this, &QDialog::accept);
-	layout->addSpacing(6);
-	layout->addWidget(closeBtn);
+	auto *ghBtn = new QPushButton("Estrella en GitHub", donateStrip);
+	ghBtn->setObjectName("btnQuiet");
+	ghBtn->setIcon(ui::svgIcon(ui::icons::kStar, QColor("#D4A72C"), 14));
+	ghBtn->setToolTip(QString::fromUtf8(kGitHubUrl));
+	connect(ghBtn, &QPushButton::clicked, this, [this]() {
+		QDesktopServices::openUrl(QUrl(QString::fromUtf8(kGitHubUrl)));
+		flashFeedback("Abriendo repositorio en GitHub");
+	});
+	donBtns->addWidget(ghBtn);
+	donBtns->addStretch(1);
+
+	donBody->addLayout(donBtns);
+	donLay->addLayout(donBody, 1);
+	lay->addWidget(donateStrip);
+
+	lay->addStretch(1);
+	return page;
+}
+
+QWidget *OnboardingDialog::buildStepAccounts()
+{
+	auto *page = new QWidget(this);
+	auto *lay = new QVBoxLayout(page);
+	lay->setContentsMargins(0, 0, 0, 0);
+	lay->setSpacing(12);
+
+	auto *title = new QLabel("Conecta Twitch y YouTube Live", page);
+	title->setObjectName("stepTitle");
+	lay->addWidget(title);
+
+	auto *lead = new QLabel(
+		"Inicia sesión en las plataformas que uses. Al terminar en el navegador, el estado se actualizará aquí automáticamente.",
+		page);
+	lead->setObjectName("stepLead");
+	lead->setWordWrap(true);
+	lay->addWidget(lead);
+
+	// Twitch Card
+	auto *twCard = new QFrame(page);
+	twCard->setObjectName("infoStrip");
+	auto *twLay = new QVBoxLayout(twCard);
+	twLay->setContentsMargins(14, 12, 14, 12);
+	twLay->setSpacing(8);
+
+	auto *twTop = new QHBoxLayout();
+	auto *twName = new QLabel("Twitch", twCard);
+	twName->setObjectName("dockTitle");
+	twTop->addWidget(twName);
+	twTop->addStretch(1);
+	m_twitchBadge = new QLabel("Desconectado", twCard);
+	m_twitchBadge->setObjectName("pillIdle");
+	twTop->addWidget(m_twitchBadge);
+	twLay->addLayout(twTop);
+
+	m_twitchDetail = new QLabel("Activa chat en vivo, comandos (!), sorteos, predicciones y cambio de título/juego.", twCard);
+	m_twitchDetail->setObjectName("mutedText");
+	m_twitchDetail->setWordWrap(true);
+	twLay->addWidget(m_twitchDetail);
+
+	auto *twBtnRow = new QHBoxLayout();
+	auto *twBtn = new QPushButton("Conectar Twitch", twCard);
+	twBtn->setObjectName("btnTwitch");
+	connect(twBtn, &QPushButton::clicked, this, &OnboardingDialog::startTwitchDeviceLogin);
+	twBtnRow->addWidget(twBtn);
+	twBtnRow->addStretch(1);
+	twLay->addLayout(twBtnRow);
+
+	// Device code box (shown during Twitch Device Code Grant)
+	m_twitchCodeBox = new QWidget(twCard);
+	m_twitchCodeBox->setStyleSheet(
+		"background: #111216; border: 1px solid #D4A72C; border-radius: 5px;");
+	auto *codeLay = new QHBoxLayout(m_twitchCodeBox);
+	codeLay->setContentsMargins(10, 7, 10, 7);
+	codeLay->setSpacing(8);
+
+	m_twitchCodeLabel = new QLabel(m_twitchCodeBox);
+	m_twitchCodeLabel->setFont(ui::monoFont(11, QFont::Bold));
+	m_twitchCodeLabel->setStyleSheet("color: #FDE68A; border: none;");
+	m_twitchCodeLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+	codeLay->addWidget(m_twitchCodeLabel, 1);
+
+	auto *copyCodeBtn = new QPushButton("Copiar código", m_twitchCodeBox);
+	copyCodeBtn->setObjectName("btnQuiet");
+	connect(copyCodeBtn, &QPushButton::clicked, this, [this]() {
+		if (QClipboard *cb = QApplication::clipboard()) {
+			cb->setText(m_twitchCodeLabel->property("rawCode").toString());
+			flashFeedback("Código de Twitch copiado al portapapeles");
+		}
+	});
+	codeLay->addWidget(copyCodeBtn);
+
+	auto *openActivateBtn = new QPushButton("Abrir twitch.tv/activate", m_twitchCodeBox);
+	openActivateBtn->setObjectName("btnAccent");
+	connect(openActivateBtn, &QPushButton::clicked, this, [this]() {
+		const QString url = m_twitchVerifyUrl.isEmpty() ? QStringLiteral("https://www.twitch.tv/activate")
+								: m_twitchVerifyUrl;
+		QDesktopServices::openUrl(QUrl(url));
+	});
+	codeLay->addWidget(openActivateBtn);
+	m_twitchCodeBox->hide();
+	twLay->addWidget(m_twitchCodeBox);
+	lay->addWidget(twCard);
+
+	// YouTube Card
+	auto *ytCard = new QFrame(page);
+	ytCard->setObjectName("infoStrip");
+	auto *ytLay = new QVBoxLayout(ytCard);
+	ytLay->setContentsMargins(14, 12, 14, 12);
+	ytLay->setSpacing(8);
+
+	auto *ytTop = new QHBoxLayout();
+	auto *ytName = new QLabel("YouTube Live", ytCard);
+	ytName->setObjectName("dockTitle");
+	ytTop->addWidget(ytName);
+	ytTop->addStretch(1);
+	m_ytBadge = new QLabel("Desconectado", ytCard);
+	m_ytBadge->setObjectName("pillIdle");
+	ytTop->addWidget(m_ytBadge);
+	ytLay->addLayout(ytTop);
+
+	m_ytDetail = new QLabel("Recibe mensajes y Super Chats en el chat multistream y gestiona tu emisión de YouTube.", ytCard);
+	m_ytDetail->setObjectName("mutedText");
+	m_ytDetail->setWordWrap(true);
+	ytLay->addWidget(m_ytDetail);
+
+	auto *ytActRow = new QHBoxLayout();
+	ytActRow->setSpacing(8);
+	auto *ytBtn = new QPushButton("Conectar YouTube", ytCard);
+	ytBtn->setObjectName("btnYouTube");
+	connect(ytBtn, &QPushButton::clicked, this, &OnboardingDialog::startYouTubeConnect);
+	ytActRow->addWidget(ytBtn);
+
+	m_ytUrlEdit = new QLineEdit(ytCard);
+	m_ytUrlEdit->setPlaceholderText("URL de directo oculto (opcional)");
+	ytActRow->addWidget(m_ytUrlEdit, 1);
+
+	auto *ytDetectBtn = new QPushButton("Detectar chat", ytCard);
+	connect(ytDetectBtn, &QPushButton::clicked, this, [this]() {
+		if (!m_api || !m_api->isEngineReady()) {
+			flashFeedback("El motor local aún se está iniciando", true);
+			return;
+		}
+		QJsonObject body;
+		const QString v = m_ytUrlEdit->text().trimmed();
+		if (!v.isEmpty()) body["videoIdOrUrl"] = v;
+		QNetworkReply *r = m_api->postJson(QStringLiteral("/youtube/broadcast/detect"), body);
+		connect(r, &QNetworkReply::finished, this, [this, r]() {
+			if (r->error() == QNetworkReply::NoError) {
+				const QJsonObject obj = QJsonDocument::fromJson(r->readAll()).object();
+				if (obj.value("ok").toBool(false) && !obj.value("liveChatId").toString().isEmpty()) {
+					flashFeedback("Chat en directo de YouTube detectado y enlazado");
+				} else {
+					flashFeedback("No hay ningún directo activo en YouTube ahora mismo", true);
+				}
+			} else {
+				flashFeedback("Conecta primero tu cuenta de YouTube", true);
+			}
+			r->deleteLater();
+		});
+	});
+	ytActRow->addWidget(ytDetectBtn);
+	ytLay->addLayout(ytActRow);
+	lay->addWidget(ytCard);
+
+	auto *refreshRow = new QHBoxLayout();
+	auto *checkNowBtn = new QPushButton("Comprobar estado ahora", page);
+	checkNowBtn->setObjectName("btnQuiet");
+	connect(checkNowBtn, &QPushButton::clicked, this, [this]() {
+		pollAccountStatus();
+		flashFeedback("Comprobando cuentas conectadas...");
+	});
+	refreshRow->addWidget(checkNowBtn);
+	refreshRow->addStretch(1);
+	lay->addLayout(refreshRow);
+
+	lay->addStretch(1);
+	return page;
+}
+
+QWidget *OnboardingDialog::buildStepOverlay()
+{
+	auto *page = new QWidget(this);
+	auto *lay = new QVBoxLayout(page);
+	lay->setContentsMargins(0, 0, 0, 0);
+	lay->setSpacing(12);
+
+	auto *topRow = new QHBoxLayout();
+	auto *title = new QLabel("Añade el Overlay de Durian a tu escena", page);
+	title->setObjectName("stepTitle");
+	topRow->addWidget(title);
+	topRow->addStretch(1);
+	m_overlayStatusPill = new QLabel("Pendiente", page);
+	m_overlayStatusPill->setObjectName("pillIdle");
+	topRow->addWidget(m_overlayStatusPill);
+	lay->addLayout(topRow);
+
+	auto *lead = new QLabel(
+		"El Overlay de Durian muestra alertas, widgets y eventos en directo sobre tu juego o cámara. "
+		"Puedes insertarlo con un solo clic en tu escena actual de OBS.",
+		page);
+	lead->setObjectName("stepLead");
+	lead->setWordWrap(true);
+	lay->addWidget(lead);
+
+	lay->addWidget(new OverlayPreviewWidget(page));
+
+	// 1-Click injection actions
+	auto *btnRow = new QHBoxLayout();
+	btnRow->setSpacing(8);
+
+	auto *injectMainBtn = new QPushButton("Añadir Durian Overlay (1920×1080)", page);
+	injectMainBtn->setObjectName("btnAccent");
+	connect(injectMainBtn, &QPushButton::clicked, this,
+		[this]() { injectMainOverlay("Durian Overlay", "/overlay.html"); });
+	btnRow->addWidget(injectMainBtn);
+
+	auto *injectAlertsBtn = new QPushButton("Añadir solo Alertas", page);
+	connect(injectAlertsBtn, &QPushButton::clicked, this,
+		[this]() { injectMainOverlay("Durian · Alertas", "/overlays/alerts.html"); });
+	btnRow->addWidget(injectAlertsBtn);
+
+	auto *openGalleryBtn = new QPushButton("Explorar +130 Overlays", page);
+	connect(openGalleryBtn, &QPushButton::clicked, this, [this]() {
+		if (m_callbacks.onRevealDock) {
+			m_callbacks.onRevealDock(QStringLiteral("durian_dock_overlays"));
+			flashFeedback("Panel Durian: Game Overlays abierto en OBS");
+		}
+	});
+	btnRow->addWidget(openGalleryBtn);
+	lay->addLayout(btnRow);
+
+	// Copyable local URL strip
+	auto *urlStrip = new QFrame(page);
+	urlStrip->setObjectName("infoStrip");
+	auto *uLay = new QHBoxLayout(urlStrip);
+	uLay->setContentsMargins(10, 8, 10, 8);
+	uLay->setSpacing(8);
+
+	const QString base = m_engine ? m_engine->baseUrl() : QStringLiteral("http://127.0.0.1:3000");
+	const QString mainUrl = base + QStringLiteral("/overlay.html");
+
+	auto *uHint = new QLabel("URL del overlay:", urlStrip);
+	uHint->setObjectName("mutedText");
+	uLay->addWidget(uHint);
+
+	m_overlayUrlLabel = new QLabel(mainUrl, urlStrip);
+	m_overlayUrlLabel->setObjectName("codeUrl");
+	m_overlayUrlLabel->setFont(ui::monoFont(9, QFont::Normal));
+	m_overlayUrlLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+	uLay->addWidget(m_overlayUrlLabel, 1);
+
+	auto *copyBtn = new QPushButton("Copiar URL", urlStrip);
+	copyBtn->setObjectName("btnQuiet");
+	connect(copyBtn, &QPushButton::clicked, this, [this]() {
+		if (QClipboard *cb = QApplication::clipboard()) {
+			cb->setText(m_overlayUrlLabel->text());
+			flashFeedback("URL del Overlay de Durian copiada al portapapeles");
+		}
+	});
+	uLay->addWidget(copyBtn);
+	lay->addWidget(urlStrip);
+
+	lay->addStretch(1);
+	return page;
+}
+
+QWidget *OnboardingDialog::buildStepDocksMap()
+{
+	auto *page = new QWidget(this);
+	auto *lay = new QVBoxLayout(page);
+	lay->setContentsMargins(0, 0, 0, 0);
+	lay->setSpacing(10);
+
+	auto *title = new QLabel("Dónde está cada herramienta en Durian OBS", page);
+	title->setObjectName("stepTitle");
+	lay->addWidget(title);
+
+	auto *lead = new QLabel(
+		"Todos los paneles viven en el menú Paneles de OBS. Haz clic en cualquiera para mostrarlo ahora mismo y ver dónde está.",
+		page);
+	lead->setObjectName("stepLead");
+	lead->setWordWrap(true);
+	lay->addWidget(lead);
+
+	auto *scroll = new QScrollArea(page);
+	scroll->setWidgetResizable(true);
+	scroll->setFrameShape(QFrame::NoFrame);
+	scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+
+	auto *gridHost = new QWidget(scroll);
+	gridHost->setProperty("durianRoot", true);
+	auto *grid = new QGridLayout(gridHost);
+	grid->setContentsMargins(0, 2, 4, 2);
+	grid->setSpacing(8);
+
+	struct DockEntry {
+		const char *id;
+		const char *title;
+		const char *desc;
+	};
+	static constexpr DockEntry kDocks[] = {
+		{"durian_dock_dashboard", "Gestor del Stream", "Edita título, categoría de Twitch/YouTube y etiquetas."},
+		{"durian_dock_chat", "Chat Multistream", "Lee y responde a Twitch y YouTube desde un mismo chat."},
+		{"durian_dock_activity", "Feed de Actividad", "Historial en vivo de follows, subs, bits y Super Chats."},
+		{"durian_dock_quickactions", "Acciones Rápidas", "Botonera tipo Stream Deck para directo, audio y escenas."},
+		{"durian_dock_commands", "Comandos (!)", "Crea comandos personalizados con variables y cooldowns."},
+		{"durian_dock_multistream", "Multistream RTMP", "Emite a la vez en YouTube, Kick u otros destinos RTMP."},
+		{"durian_dock_overlays", "Game Overlays (+130)", "Galería visual de overlays 16:9 y 9:16 en 1 clic."},
+		{"durian_dock_giveaway", "Sorteos", "Organiza sorteos con palabra clave directo desde el chat."},
+		{"durian_dock_prediction", "Predicciones", "Crea encuestas con puntos de canal para tu audiencia."},
+		{"durian_dock_config", "Configuración", "Cuentas OAuth, motor local, tema y actualizaciones."},
+	};
+
+	int idx = 0;
+	for (const auto &d : kDocks) {
+		auto *tile = new QPushButton(gridHost);
+		tile->setObjectName("dockTile");
+		tile->setCursor(Qt::PointingHandCursor);
+		tile->setText(QString("%1\n%2").arg(QString::fromUtf8(d.title), QString::fromUtf8(d.desc)));
+		tile->setMinimumHeight(54);
+		connect(tile, &QPushButton::clicked, this, [this, id = QString::fromUtf8(d.id), name = QString::fromUtf8(d.title)]() {
+			if (m_callbacks.onRevealDock) {
+				m_callbacks.onRevealDock(id);
+				flashFeedback(QString("Panel '%1' mostrado en OBS").arg(name));
+			}
+		});
+		grid->addWidget(tile, idx / 2, idx % 2);
+		++idx;
+	}
+
+	scroll->setWidget(gridHost);
+	lay->addWidget(scroll, 1);
+	return page;
+}
+
+QWidget *OnboardingDialog::buildStepReady()
+{
+	auto *page = new QWidget(this);
+	auto *lay = new QVBoxLayout(page);
+	lay->setContentsMargins(0, 0, 0, 0);
+	lay->setSpacing(12);
+
+	auto *title = new QLabel("Chat transparente, TTS y resumen final", page);
+	title->setObjectName("stepTitle");
+	lay->addWidget(title);
+
+	auto *lead = new QLabel(
+		"Prueba el chat transparente sobre juegos con lectura por voz (TTS) integrada y revisa que todo esté listo.",
+		page);
+	lead->setObjectName("stepLead");
+	lead->setWordWrap(true);
+	lay->addWidget(lead);
+
+	// Transparent Chat + TTS interactive strip
+	auto *chatStrip = new QFrame(page);
+	chatStrip->setObjectName("infoStrip");
+	auto *chatLay = new QHBoxLayout(chatStrip);
+	chatLay->setContentsMargins(14, 12, 14, 12);
+	chatLay->setSpacing(12);
+
+	auto *chatTxt = new QVBoxLayout();
+	chatTxt->setSpacing(3);
+	auto *cTitle = new QLabel("Chat Transparente sobre juegos + Voz TTS", chatStrip);
+	cTitle->setObjectName("dockTitle");
+	auto *cDesc = new QLabel(
+		"Atajo Ctrl+Shift+T · Modo transparente click-through para jugar en una sola pantalla y voz Piper / Windows.",
+		chatStrip);
+	cDesc->setObjectName("mutedText");
+	cDesc->setWordWrap(true);
+	chatTxt->addWidget(cTitle);
+	chatTxt->addWidget(cDesc);
+	chatLay->addLayout(chatTxt, 1);
+
+	auto *tryChatBtn = new QPushButton("Probar Chat Transparente", chatStrip);
+	tryChatBtn->setObjectName("btnAccent");
+	connect(tryChatBtn, &QPushButton::clicked, this, [this]() {
+		if (m_callbacks.onToggleTransparentChat) {
+			m_callbacks.onToggleTransparentChat();
+			flashFeedback("Chat transparente alternado (Ctrl+Shift+T)");
+		}
+	});
+	chatLay->addWidget(tryChatBtn);
+	lay->addWidget(chatStrip);
+
+	// Live Setup Summary Checklist
+	auto *sumCard = new QFrame(page);
+	sumCard->setObjectName("infoStrip");
+	auto *sumLay = new QVBoxLayout(sumCard);
+	sumLay->setContentsMargins(14, 12, 14, 12);
+	sumLay->setSpacing(8);
+
+	auto *sumHeader = new QLabel("Resumen de tu configuración", sumCard);
+	sumHeader->setObjectName("dockTitle");
+	sumLay->addWidget(sumHeader);
+
+	auto addSummaryRow = [&](const QString &label, QLabel **outPill) {
+		auto *row = new QHBoxLayout();
+		auto *lbl = new QLabel(label, sumCard);
+		auto *pill = new QLabel("Pendiente", sumCard);
+		pill->setObjectName("pillIdle");
+		row->addWidget(lbl);
+		row->addStretch(1);
+		row->addWidget(pill);
+		sumLay->addLayout(row);
+		*outPill = pill;
+	};
+
+	addSummaryRow("Motor local Durian Engine", &m_sumEngine);
+	addSummaryRow("Cuenta de Twitch", &m_sumTwitch);
+	addSummaryRow("Cuenta de YouTube Live", &m_sumYouTube);
+	addSummaryRow("Overlay de Durian en escena", &m_sumOverlay);
+	lay->addWidget(sumCard);
+
+	auto *hubRow = new QHBoxLayout();
+	hubRow->setSpacing(8);
+	auto *hubBtn = new QPushButton("Abrir Durian Studio Hub", page);
+	hubBtn->setObjectName("btnQuiet");
+	connect(hubBtn, &QPushButton::clicked, this, [this]() {
+		if (m_callbacks.onOpenHub) m_callbacks.onOpenHub();
+	});
+	hubRow->addWidget(hubBtn);
+
+	auto *bmcBtn2 = new QPushButton("Invítame un café", page);
+	bmcBtn2->setObjectName("btnBmc");
+	bmcBtn2->setIcon(ui::svgIcon(kCoffeeSvg, QColor("#FDE68A"), 14));
+	connect(bmcBtn2, &QPushButton::clicked, this, [this]() {
+		QDesktopServices::openUrl(QUrl(QString::fromUtf8(kBuyMeACoffeeUrl)));
+		flashFeedback("Abriendo buymeacoffee.com/jentrena — ¡gracias!");
+	});
+	hubRow->addWidget(bmcBtn2);
+
+	auto *ppBtn2 = new QPushButton("Donar con PayPal", page);
+	ppBtn2->setObjectName("btnPayPal");
+	ppBtn2->setIcon(ui::svgIcon(kPayPalSvg, QColor("#60A5FA"), 14));
+	connect(ppBtn2, &QPushButton::clicked, this, [this]() {
+		QDesktopServices::openUrl(QUrl(QString::fromUtf8(kPayPalUrl)));
+		flashFeedback("Abriendo paypal.me/jentrena — ¡gracias!");
+	});
+	hubRow->addWidget(ppBtn2);
+	hubRow->addStretch(1);
+	lay->addLayout(hubRow);
+
+	lay->addStretch(1);
+	return page;
+}
+
+void OnboardingDialog::goToStep(int index)
+{
+	if (index < 0 || index > 4) return;
+	m_currentStep = index;
+	m_stack->setCurrentIndex(index);
+	m_prevBtn->setEnabled(index > 0);
+	m_nextBtn->setText(index == 4 ? "Empezar a emitir" : "Siguiente");
+	updateStepNavStyles();
+	if (index == 1 || index == 4) {
+		pollAccountStatus();
+	}
+}
+
+void OnboardingDialog::updateStepNavStyles()
+{
+	const bool stepDone[5] = {
+		m_engine && m_engine->isReady(),
+		m_twitchConnected || m_ytConnected,
+		m_overlayInjected,
+		m_currentStep > 3,
+		m_twitchConnected && m_overlayInjected,
+	};
+
+	for (int i = 0; i < 5; ++i) {
+		if (!m_stepButtons[i] || !m_stepDots[i]) continue;
+		ui::setWidgetRole(m_stepButtons[i],
+				  i == m_currentStep ? QStringLiteral("stepNavActive") : QStringLiteral("stepNav"));
+		if (stepDone[i]) {
+			m_stepDots[i]->setStyleSheet("color: #2EB67D; font-size: 10px;");
+		} else if (i == m_currentStep) {
+			m_stepDots[i]->setStyleSheet("color: #D4A72C; font-size: 10px;");
+		} else {
+			m_stepDots[i]->setStyleSheet("color: #3A3F4D; font-size: 10px;");
+		}
+	}
+}
+
+void OnboardingDialog::pollAccountStatus()
+{
+	const bool ready = m_engine && m_engine->isReady();
+	if (m_enginePill) {
+		m_enginePill->setText(ready ? QString("Motor local listo (%1)").arg(m_engine->baseUrl())
+					    : QString("Iniciando motor local..."));
+		ui::setWidgetRole(m_enginePill, ready ? QStringLiteral("pillOk") : QStringLiteral("pillWarn"));
+	}
+
+	if (m_overlayUrlLabel && m_engine) {
+		m_overlayUrlLabel->setText(m_engine->baseUrl() + QStringLiteral("/overlay.html"));
+	}
+
+	updateSummaryChecklist();
+	updateStepNavStyles();
+
+	if (!m_api || !m_api->isEngineReady()) return;
+
+	QNetworkReply *twReply = m_api->get(QStringLiteral("/auth/status"));
+	connect(twReply, &QNetworkReply::finished, this, [this, twReply]() {
+		if (twReply->error() == QNetworkReply::NoError) {
+			const QJsonObject obj = QJsonDocument::fromJson(twReply->readAll()).object();
+			const QJsonObject user = obj.value("user").toObject();
+			const QString login = user.value("login").toString();
+			const QString display = user.value("displayName").toString(login);
+			m_twitchConnected = !login.isEmpty();
+
+			if (m_twitchConnected) {
+				m_twitchBadge->setText("Conectado");
+				ui::setWidgetRole(m_twitchBadge, QStringLiteral("pillOk"));
+				m_twitchDetail->setText(QString("Canal activo: %1 (@%2)").arg(display, login));
+			} else {
+				m_twitchBadge->setText("Desconectado");
+				ui::setWidgetRole(m_twitchBadge, QStringLiteral("pillIdle"));
+			}
+			updateSummaryChecklist();
+			updateStepNavStyles();
+		}
+		twReply->deleteLater();
+	});
+
+	QNetworkReply *ytReply = m_api->get(QStringLiteral("/youtube/status"));
+	connect(ytReply, &QNetworkReply::finished, this, [this, ytReply]() {
+		if (ytReply->error() == QNetworkReply::NoError) {
+			const QJsonObject obj = QJsonDocument::fromJson(ytReply->readAll()).object();
+			m_ytConnected = obj.value("authenticated").toBool(false);
+			if (m_ytConnected) {
+				const QJsonObject u = obj.value("user").toObject();
+				const QString chTitle = u.value("displayName").toString(
+					u.value("login").toString("Canal conectado"));
+				const QString mode = obj.value("authMode").toString() == "oauth" ? "OAuth 2.0" : "API Key";
+				m_ytBadge->setText("Conectado");
+				ui::setWidgetRole(m_ytBadge, QStringLiteral("pillOk"));
+				m_ytDetail->setText(QString("Canal de YouTube: %1 (%2)").arg(chTitle, mode));
+			} else {
+				m_ytBadge->setText("Desconectado");
+				ui::setWidgetRole(m_ytBadge, QStringLiteral("pillIdle"));
+			}
+			updateSummaryChecklist();
+			updateStepNavStyles();
+		}
+		ytReply->deleteLater();
+	});
+}
+
+void OnboardingDialog::startTwitchDeviceLogin()
+{
+	if (!m_api || !m_api->isEngineReady()) {
+		flashFeedback("Espera unos segundos a que arranque el motor local", true);
+		return;
+	}
+
+	flashFeedback("Solicitando código de activación a Twitch...");
+	QNetworkReply *reply = m_api->postJson(QStringLiteral("/auth/device"), QJsonObject{});
+	connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+		const QByteArray raw = reply->readAll();
+		const auto err = reply->error();
+		reply->deleteLater();
+
+		const QJsonObject obj = QJsonDocument::fromJson(raw).object();
+		const QString deviceCode = obj.value("device_code").toString();
+		const QString userCode = obj.value("user_code").toString();
+		const QString verifyUri = obj.value("verification_uri").toString("https://www.twitch.tv/activate");
+		const int intervalSec = qMax(5, obj.value("interval").toInt(5));
+
+		if (err != QNetworkReply::NoError || deviceCode.isEmpty() || userCode.isEmpty()) {
+			const QString msg = obj.value("error").toString(
+				"No se pudo obtener el código de Twitch. Comprueba tu conexión a internet.");
+			flashFeedback(msg, true);
+			return;
+		}
+
+		m_twitchDeviceCode = deviceCode;
+		m_twitchVerifyUrl = verifyUri;
+		m_twitchCodeLabel->setProperty("rawCode", userCode);
+		m_twitchCodeLabel->setText(QString("Código Twitch: %1").arg(userCode));
+		m_twitchCodeBox->show();
+
+		if (QClipboard *cb = QApplication::clipboard()) {
+			cb->setText(userCode);
+		}
+		QDesktopServices::openUrl(QUrl(verifyUri));
+		flashFeedback(QString("Código %1 copiado al portapapeles. Pégalo en Twitch para autorizar.").arg(userCode));
+
+		m_twitchPollTimer->setInterval(intervalSec * 1000);
+		m_twitchPollTimer->start();
+	});
+}
+
+void OnboardingDialog::pollTwitchDeviceLogin()
+{
+	if (!m_api || !m_api->isEngineReady() || m_twitchDeviceCode.isEmpty()) {
+		m_twitchPollTimer->stop();
+		return;
+	}
+
+	QJsonObject body;
+	body["device_code"] = m_twitchDeviceCode;
+	QNetworkReply *reply = m_api->postJson(QStringLiteral("/auth/device/poll"), body);
+	connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+		const QByteArray raw = reply->readAll();
+		reply->deleteLater();
+
+		const QJsonObject obj = QJsonDocument::fromJson(raw).object();
+		const QString status = obj.value("status").toString();
+		if (status == "authenticated") {
+			m_twitchPollTimer->stop();
+			m_twitchDeviceCode.clear();
+			m_twitchCodeBox->hide();
+			if (m_api) m_api->refreshChannelLogin();
+			pollAccountStatus();
+			flashFeedback("¡Cuenta de Twitch conectada correctamente!");
+		} else if (status == "pending") {
+			const QString errType = obj.value("error").toString();
+			if (errType == "expired_token" || errType == "access_denied") {
+				m_twitchPollTimer->stop();
+				m_twitchDeviceCode.clear();
+				m_twitchCodeBox->hide();
+				flashFeedback("El código de Twitch caducó o fue cancelado. Pulsa 'Conectar Twitch' de nuevo.",
+					      true);
+			}
+		}
+	});
+}
+
+void OnboardingDialog::startYouTubeConnect()
+{
+	if (!m_api || !m_api->isEngineReady()) {
+		flashFeedback("Espera unos segundos a que arranque el motor local", true);
+		return;
+	}
+
+	flashFeedback("Iniciando conexión con YouTube Live...");
+	QNetworkReply *reply = m_api->postJson(QStringLiteral("/auth/youtube/start"), QJsonObject{});
+	connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+		const QByteArray raw = reply->readAll();
+		const auto err = reply->error();
+		reply->deleteLater();
+
+		const QJsonObject obj = QJsonDocument::fromJson(raw).object();
+		const QString authUrl = obj.value("authUrl").toString();
+		if (err == QNetworkReply::NoError && !authUrl.isEmpty()) {
+			QDesktopServices::openUrl(QUrl(authUrl));
+			flashFeedback("Abriendo inicio de sesión de Google / YouTube en tu navegador...");
+			return;
+		}
+
+		// Missing Google OAuth Client ID/Secret -> open Durian Studio Hub Config where user can use Quick Connect (API Key + @handle) or OAuth
+		const QString base = m_engine ? m_engine->baseUrl() : QStringLiteral("http://127.0.0.1:3000");
+		QDesktopServices::openUrl(QUrl(base + "/?dock=config&host=durian"));
+		flashFeedback("Abriendo Configuración de YouTube en el navegador (conecta con API Key + @canal o Google OAuth)");
+	});
+}
+
+void OnboardingDialog::updateSummaryChecklist()
+{
+	const bool ready = m_engine && m_engine->isReady();
+	if (m_sumEngine) {
+		m_sumEngine->setText(ready ? "Listo" : "Iniciando");
+		ui::setWidgetRole(m_sumEngine, ready ? QStringLiteral("pillOk") : QStringLiteral("pillWarn"));
+	}
+	if (m_sumTwitch) {
+		m_sumTwitch->setText(m_twitchConnected ? "Conectado" : "Opcional");
+		ui::setWidgetRole(m_sumTwitch, m_twitchConnected ? QStringLiteral("pillOk") : QStringLiteral("pillIdle"));
+	}
+	if (m_sumYouTube) {
+		m_sumYouTube->setText(m_ytConnected ? "Conectado" : "Opcional");
+		ui::setWidgetRole(m_sumYouTube, m_ytConnected ? QStringLiteral("pillOk") : QStringLiteral("pillIdle"));
+	}
+	if (m_sumOverlay) {
+		m_sumOverlay->setText(m_overlayInjected ? "Añadido a la escena" : "Puedes añadirlo después");
+		ui::setWidgetRole(m_sumOverlay, m_overlayInjected ? QStringLiteral("pillOk") : QStringLiteral("pillIdle"));
+	}
+}
+
+void OnboardingDialog::injectMainOverlay(const QString &sourceName, const QString &pathSuffix)
+{
+	const QString base = m_engine ? m_engine->baseUrl() : QStringLiteral("http://127.0.0.1:3000");
+	const QString url = base + pathSuffix;
+	QString err;
+	if (SceneInjector::injectBrowserSource(sourceName, url, 1920, 1080, 60, false, &err)) {
+		m_overlayInjected = true;
+		if (m_overlayStatusPill) {
+			m_overlayStatusPill->setText("Añadido");
+			ui::setWidgetRole(m_overlayStatusPill, QStringLiteral("pillOk"));
+		}
+		updateSummaryChecklist();
+		updateStepNavStyles();
+		flashFeedback(QString("'%1' añadido a tu escena activa de OBS (1920×1080)").arg(sourceName));
+	} else {
+		flashFeedback(err.isEmpty() ? QString("No hay una escena activa en OBS para insertar el overlay") : err, true);
+	}
+}
+
+void OnboardingDialog::flashFeedback(const QString &msg, bool isAlert)
+{
+	m_feedbackLabel->setStyleSheet(
+		isAlert ? "background: #2C1518; color: #FFD8D9; border: 1px solid #E5484D; border-radius: 5px; "
+			  "padding: 6px 10px; font-size: 11px; font-weight: 600;"
+			: "background: #1C1D24; color: #F7E19C; border: 1px solid #D4A72C; border-radius: 5px; "
+			  "padding: 6px 10px; font-size: 11px; font-weight: 600;");
+	m_feedbackLabel->setText(msg);
+	m_feedbackLabel->show();
+	m_feedbackTimer->start(3200);
 }
 
 } // namespace durian

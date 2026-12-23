@@ -1,12 +1,13 @@
 /******************************************************************************
     Durian Streaming Studio — 100% Native Qt 6 Activity Feed Dock (Twitch + YT)
-    Broadcast-grade color-coded event cards with live SSE stream
+    Broadcast-grade color-coded event cards with Model/View & shared SSE stream
     Copyright (C) 2026 Cyber Haute Couture
     License: GPL-2.0-or-later
 ******************************************************************************/
 
 #include "activity-feed-dock.hpp"
-#include "engine-manager.hpp"
+#include "durian-api-client.hpp"
+#include "durian-ui-kit.hpp"
 
 #include <QApplication>
 #include <QClipboard>
@@ -15,45 +16,39 @@
 #include <QHBoxLayout>
 #include <QJsonArray>
 #include <QJsonDocument>
-#include <QJsonObject>
 #include <QMenu>
-#include <QNetworkRequest>
+#include <QNetworkReply>
 #include <QPainter>
 #include <QPainterPath>
 #include <QStyle>
 #include <QStyledItemDelegate>
-#include <QUrl>
 #include <QVBoxLayout>
 
 namespace durian {
 
 namespace {
 
-constexpr int kRolePlatform = Qt::UserRole + 1;
-constexpr int kRoleType = Qt::UserRole + 2;
-constexpr int kRoleUser = Qt::UserRole + 3;
-constexpr int kRoleDetail = Qt::UserRole + 4;
-constexpr int kRoleTime = Qt::UserRole + 5;
+constexpr int kMaxActivityItems = 80;
 
 QColor accentForType(const QString &type)
 {
-	if (type == "follow") return QColor(16, 185, 129);      // Emerald
-	if (type == "sub" || type == "resub") return QColor(245, 158, 11); // Gold
-	if (type == "gift") return QColor(168, 85, 247);        // Purple
-	if (type == "cheer") return QColor(236, 72, 153);       // Pink/Magenta
-	if (type == "raid") return QColor(34, 211, 238);        // Cyan
-	return QColor(99, 102, 241);                            // Indigo (redemption/other)
+	if (type == "follow") return QColor("#2EB67D");                 // Signal Mint
+	if (type == "sub" || type == "resub") return QColor("#D4A72C"); // Durian Gold
+	if (type == "gift") return QColor("#A87CF5");                   // Soft Violet
+	if (type == "cheer") return QColor("#E55B8A");                  // Rose
+	if (type == "raid") return QColor("#4EA1F3");                   // Broadcast Blue
+	return QColor("#8E94A3");                                       // Neutral Graphite
 }
 
 QString badgeForType(const QString &type)
 {
-	if (type == "follow") return QStringLiteral("FOLLOW");
-	if (type == "sub") return QStringLiteral("SUB");
-	if (type == "resub") return QStringLiteral("RESUB");
-	if (type == "gift") return QStringLiteral("GIFT");
-	if (type == "cheer") return QStringLiteral("BITS");
-	if (type == "raid") return QStringLiteral("RAID");
-	return QStringLiteral("CANJE");
+	if (type == "follow") return QStringLiteral("Follow");
+	if (type == "sub") return QStringLiteral("Sub");
+	if (type == "resub") return QStringLiteral("Resub");
+	if (type == "gift") return QStringLiteral("Gift");
+	if (type == "cheer") return QStringLiteral("Bits");
+	if (type == "raid") return QStringLiteral("Raid");
+	return QStringLiteral("Canje");
 }
 
 class ActivityCardDelegate : public QStyledItemDelegate {
@@ -62,7 +57,7 @@ public:
 
 	QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &) const override
 	{
-		return QSize(option.rect.width(), 58);
+		return QSize(option.rect.width(), 54);
 	}
 
 	void paint(QPainter *p, const QStyleOptionViewItem &option, const QModelIndex &index) const override
@@ -70,87 +65,84 @@ public:
 		p->save();
 		p->setRenderHint(QPainter::Antialiasing, true);
 
-		const QString platform = index.data(kRolePlatform).toString();
-		const QString type = index.data(kRoleType).toString();
-		const QString user = index.data(kRoleUser).toString();
-		const QString detail = index.data(kRoleDetail).toString();
-		const QString timeStr = index.data(kRoleTime).toString();
+		const QString platform = index.data(ActivityFeedModel::PlatformRole).toString();
+		const QString type = index.data(ActivityFeedModel::TypeRole).toString();
+		const QString user = index.data(ActivityFeedModel::UserRole).toString();
+		const QString detail = index.data(ActivityFeedModel::DetailRole).toString();
+		const QString timeStr = index.data(ActivityFeedModel::TimeRole).toString();
 
 		const QColor accent = accentForType(type);
 		const bool hovered = (option.state & QStyle::State_MouseOver) != 0;
 
-		// Outer card rect with vertical spacing
-		const QRectF cardRect = QRectF(option.rect).adjusted(5, 3, -5, -3);
+		const QRectF rowRect = QRectF(option.rect);
+		if (hovered) {
+			p->fillRect(rowRect, QColor("#181A20"));
+		}
 
-		QPainterPath cardPath;
-		cardPath.addRoundedRect(cardRect, 8.0, 8.0);
-		p->fillPath(cardPath, hovered ? QColor(25, 31, 50) : QColor(18, 22, 36));
-		p->setPen(QPen(hovered ? accent : QColor(35, 42, 64), 1.0));
-		p->drawPath(cardPath);
+		// Subtle 1px hairline separator + crisp 3px left semantic bar
+		p->setPen(QPen(QColor("#1D2028"), 1.0));
+		p->drawLine(QPointF(rowRect.left() + 8, rowRect.bottom() - 0.5),
+			    QPointF(rowRect.right() - 8, rowRect.bottom() - 0.5));
+		p->fillRect(QRectF(rowRect.left(), rowRect.top() + 4, 3.0, rowRect.height() - 8), accent);
 
-		// Left semantic stripe (4px) clipped to card
-		p->save();
-		p->setClipPath(cardPath);
-		p->fillRect(QRectF(cardRect.left(), cardRect.top(), 4.5, cardRect.height()), accent);
-		p->restore();
-
-		const qreal contentLeft = cardRect.left() + 12.0;
-		const qreal contentRight = cardRect.right() - 10.0;
-		const qreal topY = cardRect.top() + 8.0;
+		const qreal contentLeft = rowRect.left() + 12.0;
+		const qreal contentRight = rowRect.right() - 10.0;
+		const qreal topY = rowRect.top() + 7.0;
 
 		// Platform pill (TW / YT)
 		const bool isYT = (platform == "youtube");
-		const QString platText = isYT ? "YT" : "TW";
-		const QColor platBg = isYT ? QColor(220, 38, 38) : QColor(145, 70, 255);
-		const QRectF platRect(contentLeft, topY + 1, 24, 16);
+		const QString platText = isYT ? QStringLiteral("YT") : QStringLiteral("TW");
+		const QColor platBg = isYT ? QColor("#D9383D") : QColor("#7B4CE2");
+		const QRectF platRect(contentLeft, topY + 1, 22, 16);
 		p->setPen(Qt::NoPen);
 		p->setBrush(platBg);
-		p->drawRoundedRect(platRect, 4.0, 4.0);
+		p->drawRoundedRect(platRect, 3.0, 3.0);
 
-		QFont platFont("Segoe UI", 8, QFont::Black);
+		QFont platFont = ui::uiFont(7, QFont::Bold);
 		p->setFont(platFont);
 		p->setPen(Qt::white);
 		p->drawText(platRect, Qt::AlignCenter, platText);
 
 		// Event type pill
 		const QString typeTag = badgeForType(type);
-		QFont tagFont("Segoe UI", 7, QFont::Bold);
+		QFont tagFont = ui::uiFont(7, QFont::Bold);
 		p->setFont(tagFont);
 		const int tagW = QFontMetrics(tagFont).horizontalAdvance(typeTag) + 10;
 		const QRectF tagRect(platRect.right() + 5, topY + 1, tagW, 16);
 		QColor tagBg = accent;
-		tagBg.setAlpha(45);
+		tagBg.setAlpha(38);
 		p->setBrush(tagBg);
 		p->setPen(QPen(accent, 0.8));
-		p->drawRoundedRect(tagRect, 4.0, 4.0);
-		p->setPen(accent.lighter(135));
+		p->drawRoundedRect(tagRect, 3.0, 3.0);
+		p->setPen(accent.lighter(130));
 		p->drawText(tagRect, Qt::AlignCenter, typeTag);
 
 		// Time (right-aligned tabular mono)
-		QFont timeFont("Cascadia Mono", 8, QFont::Medium);
+		QFont timeFont = ui::monoFont(7, QFont::Normal);
 		p->setFont(timeFont);
 		const int timeW = QFontMetrics(timeFont).horizontalAdvance(timeStr) + 4;
 		const QRectF timeRect(contentRight - timeW, topY, timeW, 18);
-		p->setPen(QColor(100, 116, 139));
+		p->setPen(QColor("#6E7483"));
 		p->drawText(timeRect, Qt::AlignRight | Qt::AlignVCenter, timeStr);
 
 		// Username
-		QFont userFont("Segoe UI", 10, QFont::Bold);
+		QFont userFont = ui::uiFont(9, QFont::Bold);
 		p->setFont(userFont);
 		const qreal userLeft = tagRect.right() + 7;
 		const qreal userWidth = qMax<qreal>(20.0, timeRect.left() - userLeft - 6);
-		const QString elidedUser = QFontMetrics(userFont).elidedText(user, Qt::ElideRight, static_cast<int>(userWidth));
-		p->setPen(QColor(248, 250, 252));
+		const QString elidedUser =
+			QFontMetrics(userFont).elidedText(user, Qt::ElideRight, static_cast<int>(userWidth));
+		p->setPen(QColor("#ECEEF2"));
 		p->drawText(QRectF(userLeft, topY - 1, userWidth, 20), Qt::AlignLeft | Qt::AlignVCenter, elidedUser);
 
 		// Detail line
-		QFont detailFont("Segoe UI", 9, QFont::Normal);
+		QFont detailFont = ui::uiFont(8, QFont::Normal);
 		p->setFont(detailFont);
 		const qreal detailWidth = qMax<qreal>(40.0, contentRight - contentLeft);
 		const QString elidedDetail =
 			QFontMetrics(detailFont).elidedText(detail, Qt::ElideRight, static_cast<int>(detailWidth));
-		p->setPen(QColor(186, 198, 218));
-		p->drawText(QRectF(contentLeft, cardRect.top() + 29, detailWidth, 18), Qt::AlignLeft | Qt::AlignVCenter,
+		p->setPen(QColor("#9EA4B3"));
+		p->drawText(QRectF(contentLeft, rowRect.top() + 28, detailWidth, 18), Qt::AlignLeft | Qt::AlignVCenter,
 			    elidedDetail);
 
 		p->restore();
@@ -159,37 +151,116 @@ public:
 
 } // namespace
 
-ActivityFeedDockWidget::ActivityFeedDockWidget(EngineManager *engine, QWidget *parent)
-	: QWidget(parent),
-	  m_engine(engine)
-{
-	setObjectName("afRoot");
-	setMinimumSize(255, 280);
-	setStyleSheet(
-		"QWidget#afRoot { background: #0a0c14; color: #f1f5f9; font-family: 'Segoe UI', sans-serif; }"
-		"QWidget#afHeader { background: #121624; border-bottom: 1px solid #21273c; }"
-		"QLabel#afTitle { color: #f8fafc; font-size: 12px; font-weight: 800; letter-spacing: 0.4px; }"
-		"QLabel#afLiveOn { background: rgba(16,185,129,35); color: #34d399; border: 1px solid #10b981; "
-		"  border-radius: 5px; padding: 2px 6px; font-size: 9px; font-weight: 900; }"
-		"QLabel#afLiveOff { background: rgba(245,158,11,30); color: #fbbf24; border: 1px solid #f59e0b; "
-		"  border-radius: 5px; padding: 2px 6px; font-size: 9px; font-weight: 900; }"
-		"QLabel#afCount { background: #1c2236; color: #cbd5e1; border-radius: 6px; padding: 2px 7px; "
-		"  font-family: 'Cascadia Mono', 'Consolas', monospace; font-size: 10px; font-weight: 800; }"
-		"QPushButton { background: #141827; color: #94a3b8; border: 1px solid #232a42; border-radius: 7px; "
-		"  padding: 6px 8px; font-size: 11px; font-weight: 700; min-height: 16px; }"
-		"QPushButton:hover { color: #ffffff; background: #1e253b; border-color: #6366f1; }"
-		"QPushButton:checked { background: #2e1d5c; border-color: #a78bfa; color: #ffffff; }"
-		"QPushButton#hdrBtn { background: #1a2036; border-color: #2d3654; color: #cbd5e1; padding: 4px 8px; font-size: 10px; }"
-		"QPushButton#hdrBtn:checked { background: #4c1d95; border-color: #a78bfa; color: #ffffff; }"
-		"QPushButton#simBtn { background: #161b2c; border-color: #2c3554; color: #e2e8f0; padding: 6px 6px; font-size: 10px; }"
-		"QPushButton#simBtn:hover { background: #242d4a; border-color: #8b5cf6; color: #ffffff; }"
-		"QListWidget { background: #0a0c14; border: none; outline: none; }"
-		"QLabel#emptyLbl { color: #64748b; font-size: 12px; font-weight: 600; padding: 24px 12px; }");
+// ─────────────────────────────────────────────────────────────────────────────
+// ActivityFeedModel & ActivityFilterProxyModel
+// ─────────────────────────────────────────────────────────────────────────────
 
-	m_net = new QNetworkAccessManager(this);
-	m_reconnectTimer = new QTimer(this);
-	m_reconnectTimer->setSingleShot(true);
-	connect(m_reconnectTimer, &QTimer::timeout, this, &ActivityFeedDockWidget::startStream);
+ActivityFeedModel::ActivityFeedModel(QObject *parent) : QAbstractListModel(parent) {}
+
+int ActivityFeedModel::rowCount(const QModelIndex &parent) const
+{
+	return parent.isValid() ? 0 : static_cast<int>(m_items.size());
+}
+
+QVariant ActivityFeedModel::data(const QModelIndex &index, int role) const
+{
+	if (!index.isValid() || index.row() < 0 || index.row() >= m_items.size()) {
+		return {};
+	}
+	const NativeActivityItem &it = m_items[index.row()];
+	switch (role) {
+	case PlatformRole:
+		return it.platform;
+	case TypeRole:
+		return it.type;
+	case UserRole:
+		return it.user;
+	case DetailRole:
+		return it.detail;
+	case TimeRole:
+		return it.timeText;
+	default:
+		return {};
+	}
+}
+
+void ActivityFeedModel::setItems(QVector<NativeActivityItem> items)
+{
+	beginResetModel();
+	if (items.size() > kMaxActivityItems) {
+		items.resize(kMaxActivityItems);
+	}
+	m_items = std::move(items);
+	endResetModel();
+}
+
+void ActivityFeedModel::prependItem(const NativeActivityItem &item)
+{
+	beginInsertRows(QModelIndex(), 0, 0);
+	m_items.prepend(item);
+	endInsertRows();
+
+	if (m_items.size() > kMaxActivityItems) {
+		const int lastRow = static_cast<int>(m_items.size()) - 1;
+		beginRemoveRows(QModelIndex(), lastRow, lastRow);
+		m_items.removeLast();
+		endRemoveRows();
+	}
+}
+
+void ActivityFeedModel::clear()
+{
+	if (m_items.isEmpty()) {
+		return;
+	}
+	beginResetModel();
+	m_items.clear();
+	endResetModel();
+}
+
+ActivityFilterProxyModel::ActivityFilterProxyModel(QObject *parent) : QSortFilterProxyModel(parent) {}
+
+void ActivityFilterProxyModel::setFilterKey(const QString &key)
+{
+	if (m_filterKey == key) {
+		return;
+	}
+	beginFilterChange();
+	m_filterKey = key;
+	endFilterChange(QSortFilterProxyModel::Direction::Rows);
+}
+
+bool ActivityFilterProxyModel::filterAcceptsRow(int sourceRow, const QModelIndex &sourceParent) const
+{
+	if (m_filterKey == "all") {
+		return true;
+	}
+	const QModelIndex idx = sourceModel()->index(sourceRow, 0, sourceParent);
+	if (m_filterKey == "twitch" || m_filterKey == "youtube") {
+		return idx.data(ActivityFeedModel::PlatformRole).toString() == m_filterKey;
+	}
+	if (m_filterKey == "support") {
+		const QString type = idx.data(ActivityFeedModel::TypeRole).toString();
+		return type == "sub" || type == "resub" || type == "gift" || type == "cheer";
+	}
+	return true;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ActivityFeedDockWidget
+// ─────────────────────────────────────────────────────────────────────────────
+
+ActivityFeedDockWidget::ActivityFeedDockWidget(DurianApiClient *api, QWidget *parent)
+	: QWidget(parent),
+	  m_api(api)
+{
+	setProperty("durianRoot", true);
+	setMinimumSize(255, 280);
+	setStyleSheet(ui::consoleBaseStyleSheet());
+
+	m_model = new ActivityFeedModel(this);
+	m_proxy = new ActivityFilterProxyModel(this);
+	m_proxy->setSourceModel(m_model);
 
 	auto *layout = new QVBoxLayout(this);
 	layout->setContentsMargins(0, 0, 0, 0);
@@ -197,57 +268,59 @@ ActivityFeedDockWidget::ActivityFeedDockWidget(EngineManager *engine, QWidget *p
 
 	// ── 1. HEADER BAR ──
 	auto *header = new QWidget(this);
-	header->setObjectName("afHeader");
+	header->setObjectName("durianHeader");
 	auto *hLay = new QHBoxLayout(header);
 	hLay->setContentsMargins(10, 8, 10, 8);
 	hLay->setSpacing(6);
 
-	m_liveDot = new QLabel("● SYNC", header);
-	m_liveDot->setObjectName("afLiveOff");
+	m_liveDot = new QLabel("Conectando", header);
+	m_liveDot->setObjectName("pillWarn");
 	hLay->addWidget(m_liveDot);
 
-	auto *title = new QLabel("ACTIVIDAD", header);
-	title->setObjectName("afTitle");
+	auto *title = new QLabel("Actividad", header);
+	title->setObjectName("dockTitle");
 	hLay->addWidget(title);
 
 	m_countBadge = new QLabel("0", header);
-	m_countBadge->setObjectName("afCount");
+	m_countBadge->setObjectName("monoCount");
+	m_countBadge->setFont(ui::monoFont(9, QFont::Bold));
 	hLay->addWidget(m_countBadge);
 	hLay->addStretch(1);
 
-	auto *simToggle = new QPushButton("⚡ Test", header);
-	simToggle->setObjectName("hdrBtn");
+	auto *simToggle = new QPushButton("Simular", header);
+	simToggle->setObjectName("btnQuiet");
 	simToggle->setCheckable(true);
 	connect(simToggle, &QPushButton::toggled, this, [this](bool on) { m_simBar->setVisible(on); });
 	hLay->addWidget(simToggle);
 
 	auto *clearBtn = new QPushButton("Limpiar", header);
-	clearBtn->setObjectName("hdrBtn");
+	clearBtn->setObjectName("btnQuiet");
 	connect(clearBtn, &QPushButton::clicked, this, [this]() {
-		m_items.clear();
-		rebuildList();
+		m_model->clear();
+		updateCountUi();
 	});
 	hLay->addWidget(clearBtn);
 	layout->addWidget(header);
 
-	// ── 2. TACTILE FILTER PILLS ──
+	// ── 2. SEGMENTED FILTER PILLS ──
 	auto *filterRow = new QHBoxLayout();
-	filterRow->setContentsMargins(8, 8, 8, 6);
-	filterRow->setSpacing(5);
+	filterRow->setContentsMargins(8, 7, 8, 6);
+	filterRow->setSpacing(4);
 
 	const QVector<std::pair<QString, QString>> filters = {
-		{"all", "Todos"}, {"twitch", "Twitch"}, {"youtube", "YouTube"}, {"support", "Subs/Bits"},
+		{"all", "Todos"}, {"twitch", "Twitch"}, {"youtube", "YouTube"}, {"support", "Subs y Bits"},
 	};
 	for (const auto &f : filters) {
 		auto *btn = new QPushButton(f.second, this);
+		btn->setObjectName("segBtn");
 		btn->setCheckable(true);
 		btn->setChecked(f.first == "all");
 		connect(btn, &QPushButton::clicked, this, [this, key = f.first, btn]() {
-			m_filter = key;
 			for (QPushButton *b : m_filterBtns) {
 				b->setChecked(b == btn);
 			}
-			rebuildList();
+			m_proxy->setFilterKey(key);
+			updateCountUi();
 		});
 		m_filterBtns.push_back(btn);
 		filterRow->addWidget(btn, 1);
@@ -261,72 +334,104 @@ ActivityFeedDockWidget::ActivityFeedDockWidget(EngineManager *engine, QWidget *p
 	simLay->setSpacing(5);
 	auto addSim = [&](const QString &lbl, const QString &type, const QString &plat) {
 		auto *b = new QPushButton(lbl, m_simBar);
-		b->setObjectName("simBtn");
+		b->setObjectName("segBtn");
 		connect(b, &QPushButton::clicked, this, [this, type, plat]() { triggerSimulation(type, plat); });
 		simLay->addWidget(b, 1);
 	};
 	addSim("+ Follow", "follow", "twitch");
 	addSim("+ Sub", "sub", "twitch");
-	addSim("+ SC YT", "cheer", "youtube");
+	addSim("+ Super Chat", "cheer", "youtube");
 	addSim("+ Raid", "raid", "twitch");
 	m_simBar->hide();
 	layout->addWidget(m_simBar);
 
-	// ── 4. EMPTY STATE + CARD LIST ──
-	m_emptyLabel = new QLabel("Esperando eventos de Twitch y YouTube...\nUsa '⚡ Test' para simular un evento.", this);
-	m_emptyLabel->setObjectName("emptyLbl");
+	// ── 4. EMPTY STATE + MODEL/VIEW CARD LIST ──
+	m_emptyLabel = new QLabel("Sin eventos todavía.\nActiva 'Simular' arriba para probar una alerta.", this);
+	m_emptyLabel->setObjectName("emptyState");
 	m_emptyLabel->setAlignment(Qt::AlignCenter);
 	m_emptyLabel->setWordWrap(true);
 	layout->addWidget(m_emptyLabel);
 
-	m_list = new QListWidget(this);
+	m_list = new QListView(this);
+	m_list->setModel(m_proxy);
 	m_list->setItemDelegate(new ActivityCardDelegate(m_list));
+	m_list->setUniformItemSizes(true);
 	m_list->setMouseTracking(true);
 	m_list->setSelectionMode(QAbstractItemView::NoSelection);
 	m_list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 	m_list->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
 	m_list->setContextMenuPolicy(Qt::CustomContextMenu);
-	connect(m_list, &QListWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
+	connect(m_list, &QListView::customContextMenuRequested, this, [this](const QPoint &pos) {
 		QMenu menu(this);
-		QListWidgetItem *cur = m_list->itemAt(pos);
-		if (cur) {
-			const QString user = cur->data(kRoleUser).toString();
+		const QModelIndex idx = m_list->indexAt(pos);
+		if (idx.isValid()) {
+			const QString user = idx.data(ActivityFeedModel::UserRole).toString();
 			if (!user.isEmpty()) {
-				menu.addAction("Copiar usuario (" + user + ")",
+				menu.addAction("Copiar usuario (" + user + ")", this,
 					       [user]() { QApplication::clipboard()->setText(user); });
 			}
 		}
-		menu.addAction("Limpiar feed local", [this]() {
-			m_items.clear();
-			rebuildList();
+		menu.addAction("Limpiar feed local", this, [this]() {
+			m_model->clear();
+			updateCountUi();
 		});
 		menu.exec(m_list->mapToGlobal(pos));
 	});
 	layout->addWidget(m_list, 1);
 
-	QTimer::singleShot(1200, this, [this]() {
-		loadInitialHistory();
-		startStream();
-	});
+	connect(m_proxy, &QAbstractItemModel::rowsInserted, this, &ActivityFeedDockWidget::updateCountUi);
+	connect(m_proxy, &QAbstractItemModel::rowsRemoved, this, &ActivityFeedDockWidget::updateCountUi);
+	connect(m_proxy, &QAbstractItemModel::modelReset, this, &ActivityFeedDockWidget::updateCountUi);
+
+	if (m_api) {
+		connect(m_api, &DurianApiClient::sseConnectionChanged, this,
+			&ActivityFeedDockWidget::updateConnectionBadge);
+		connect(m_api, &DurianApiClient::sseEventReceived, this, &ActivityFeedDockWidget::handleSseEvent);
+		connect(m_api, &DurianApiClient::engineReady, this, [this]() {
+			if (!m_historyLoaded) {
+				loadInitialHistory();
+			}
+		});
+		updateConnectionBadge(m_api->isSseConnected());
+		if (m_api->isEngineReady()) {
+			loadInitialHistory();
+		}
+	}
+
+	updateCountUi();
 }
 
-ActivityFeedDockWidget::~ActivityFeedDockWidget()
+void ActivityFeedDockWidget::updateConnectionBadge(bool connected)
 {
-	stopStream();
+	if (!m_liveDot) {
+		return;
+	}
+	m_liveDot->setText(connected ? QStringLiteral("En vivo") : QStringLiteral("Conectando"));
+	ui::setWidgetRole(m_liveDot, connected ? QStringLiteral("pillOk") : QStringLiteral("pillWarn"));
+}
+
+void ActivityFeedDockWidget::updateCountUi()
+{
+	const int visibleCount = m_proxy ? m_proxy->rowCount() : 0;
+	if (m_countBadge) {
+		m_countBadge->setText(QString::number(visibleCount));
+	}
+	if (m_emptyLabel) {
+		m_emptyLabel->setVisible(visibleCount == 0);
+	}
 }
 
 void ActivityFeedDockWidget::loadInitialHistory()
 {
-	const QString base = m_engine ? m_engine->baseUrl() : QStringLiteral("http://127.0.0.1:3000");
-	QNetworkRequest req(QUrl(QStringLiteral("%1/activity").arg(base)));
-	if (m_engine && !m_engine->localApiToken().isEmpty()) {
-		req.setRawHeader("x-local-token", m_engine->localApiToken().toUtf8());
+	if (!m_api) {
+		return;
 	}
-	QNetworkReply *reply = m_net->get(req);
+	QNetworkReply *reply = m_api->get(QStringLiteral("/activity"));
 	connect(reply, &QNetworkReply::finished, this, [this, reply]() {
 		if (reply->error() == QNetworkReply::NoError) {
 			const QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
 			if (doc.isArray()) {
+				QVector<NativeActivityItem> loaded;
 				for (const QJsonValue &v : doc.array()) {
 					if (!v.isObject()) continue;
 					const QJsonObject o = v.toObject();
@@ -338,83 +443,23 @@ void ActivityFeedDockWidget::loadInitialHistory()
 					const qint64 ts = static_cast<qint64>(o.value("timestamp").toDouble(0));
 					item.timeText = ts > 0 ? QDateTime::fromMSecsSinceEpoch(ts).toString("HH:mm")
 							       : QDateTime::currentDateTime().toString("HH:mm");
-					m_items.push_back(item);
-					if (m_items.size() >= 60) break;
+					loaded.push_back(item);
+					if (loaded.size() >= 60) break;
 				}
-				rebuildList();
+				m_model->setItems(std::move(loaded));
+				m_historyLoaded = true;
 			}
 		}
 		reply->deleteLater();
 	});
 }
 
-void ActivityFeedDockWidget::startStream()
+void ActivityFeedDockWidget::handleSseEvent(const QString &ev, const QJsonObject &p)
 {
-	stopStream();
-	const QString base = m_engine ? m_engine->baseUrl() : QStringLiteral("http://127.0.0.1:3000");
-	QNetworkRequest req(QUrl(QStringLiteral("%1/chat/stream").arg(base)));
-	req.setRawHeader("Accept", "text/event-stream");
-	if (m_engine && !m_engine->localApiToken().isEmpty()) {
-		req.setRawHeader("x-local-token", m_engine->localApiToken().toUtf8());
+	if (ev == "chat:message") {
+		return;
 	}
-	m_sseReply = m_net->get(req);
-	connect(m_sseReply, &QNetworkReply::readyRead, this, &ActivityFeedDockWidget::handleSseChunk);
-	connect(m_sseReply, &QNetworkReply::finished, this, [this]() {
-		if (m_liveDot) {
-			m_liveDot->setText("● SYNC");
-			m_liveDot->setObjectName("afLiveOff");
-			m_liveDot->style()->unpolish(m_liveDot);
-			m_liveDot->style()->polish(m_liveDot);
-		}
-		if (m_sseReply) {
-			m_sseReply->deleteLater();
-			m_sseReply = nullptr;
-		}
-		m_reconnectTimer->start(3000);
-	});
-}
 
-void ActivityFeedDockWidget::stopStream()
-{
-	m_reconnectTimer->stop();
-	if (m_sseReply) {
-		m_sseReply->disconnect(this);
-		m_sseReply->abort();
-		m_sseReply->deleteLater();
-		m_sseReply = nullptr;
-	}
-	m_sseBuffer.clear();
-}
-
-void ActivityFeedDockWidget::handleSseChunk()
-{
-	if (!m_sseReply) return;
-	if (m_liveDot && m_liveDot->objectName() != "afLiveOn") {
-		m_liveDot->setText("● LIVE");
-		m_liveDot->setObjectName("afLiveOn");
-		m_liveDot->style()->unpolish(m_liveDot);
-		m_liveDot->style()->polish(m_liveDot);
-	}
-	m_sseBuffer.append(m_sseReply->readAll());
-	int nl = -1;
-	while ((nl = m_sseBuffer.indexOf('\n')) >= 0) {
-		QByteArray line = m_sseBuffer.left(nl).trimmed();
-		m_sseBuffer.remove(0, nl + 1);
-		if (line.startsWith("data:")) {
-			handleSseEventJson(line.mid(5).trimmed());
-		}
-	}
-}
-
-void ActivityFeedDockWidget::handleSseEventJson(const QByteArray &jsonBytes)
-{
-	const QJsonDocument doc = QJsonDocument::fromJson(jsonBytes);
-	if (!doc.isObject()) return;
-	const QJsonObject root = doc.object();
-	const QString ev = root.value("event").toString();
-	if (ev == "chat:message") return;
-
-	const QJsonObject p = root.value("payload").toObject();
 	NativeActivityItem item;
 	item.platform = p.value("platform").toString() == "youtube" ? "youtube" : "twitch";
 	item.timeText = QDateTime::currentDateTime().toString("HH:mm");
@@ -457,51 +502,13 @@ void ActivityFeedDockWidget::handleSseEventJson(const QByteArray &jsonBytes)
 		return;
 	}
 
-	pushItem(item);
-}
-
-void ActivityFeedDockWidget::pushItem(const NativeActivityItem &item)
-{
-	m_items.prepend(item);
-	while (m_items.size() > 80) {
-		m_items.removeLast();
-	}
-	rebuildList();
-}
-
-void ActivityFeedDockWidget::rebuildList()
-{
-	m_list->clear();
-	int visibleCount = 0;
-
-	for (const NativeActivityItem &it : m_items) {
-		if (m_filter == "twitch" && it.platform != "twitch") continue;
-		if (m_filter == "youtube" && it.platform != "youtube") continue;
-		if (m_filter == "support" && it.type != "sub" && it.type != "resub" && it.type != "gift" && it.type != "cheer") {
-			continue;
-		}
-
-		auto *row = new QListWidgetItem(m_list);
-		row->setData(kRolePlatform, it.platform);
-		row->setData(kRoleType, it.type);
-		row->setData(kRoleUser, it.user);
-		row->setData(kRoleDetail, it.detail);
-		row->setData(kRoleTime, it.timeText);
-		++visibleCount;
-	}
-	m_countBadge->setText(QString::number(visibleCount));
-	if (m_emptyLabel) {
-		m_emptyLabel->setVisible(visibleCount == 0);
-	}
+	m_model->prependItem(item);
 }
 
 void ActivityFeedDockWidget::triggerSimulation(const QString &type, const QString &platform)
 {
-	const QString base = m_engine ? m_engine->baseUrl() : QStringLiteral("http://127.0.0.1:3000");
-	QNetworkRequest req(QUrl(QStringLiteral("%1/activity/simulate").arg(base)));
-	req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-	if (m_engine && !m_engine->localApiToken().isEmpty()) {
-		req.setRawHeader("x-local-token", m_engine->localApiToken().toUtf8());
+	if (!m_api) {
+		return;
 	}
 	QJsonObject body;
 	body["channel"] = "default";
@@ -509,7 +516,7 @@ void ActivityFeedDockWidget::triggerSimulation(const QString &type, const QStrin
 	body["platform"] = platform;
 	body["user"] = platform == "youtube" ? "ViewerYT" : "ViewerTW";
 	if (type == "cheer") body["amount"] = 500;
-	QNetworkReply *r = m_net->post(req, QJsonDocument(body).toJson(QJsonDocument::Compact));
+	QNetworkReply *r = m_api->postJson(QStringLiteral("/activity/simulate"), body);
 	connect(r, &QNetworkReply::finished, r, &QObject::deleteLater);
 }
 

@@ -7,13 +7,17 @@
 
 #pragma once
 
+#include <obs-frontend-api.h>
+
+#include <QComboBox>
+#include <QCompleter>
 #include <QElapsedTimer>
 #include <QGridLayout>
 #include <QLabel>
 #include <QLineEdit>
-#include <QNetworkAccessManager>
 #include <QPushButton>
 #include <QString>
+#include <QStringListModel>
 #include <QTimer>
 #include <QWidget>
 
@@ -22,13 +26,13 @@
 
 namespace durian {
 
-class EngineManager;
+class DurianApiClient;
 
 class StreamManagerDockWidget : public QWidget {
 	Q_OBJECT
 
 public:
-	explicit StreamManagerDockWidget(EngineManager *engine, std::function<void()> onToggleTransparentChat,
+	explicit StreamManagerDockWidget(DurianApiClient *api, std::function<void()> onToggleTransparentChat,
 					 QWidget *parent = nullptr);
 	~StreamManagerDockWidget() override;
 
@@ -38,8 +42,12 @@ private slots:
 	void refreshScenes();
 	void refreshAudioControls();
 	void applyStreamMetadata();
+	void searchTwitchCategories();
+	void loadYouTubeCategories();
 
 private:
+	static void onObsFrontendEvent(enum obs_frontend_event event, void *data);
+	void handleObsEvent(enum obs_frontend_event event);
 	void syncObsStateButtons();
 	void toggleStreaming();
 	void toggleRecording();
@@ -51,9 +59,8 @@ private:
 	void flashStatus(const QString &msg, bool isAlert = false);
 	QString formatDuration(qint64 totalSeconds) const;
 
-	EngineManager *m_engine = nullptr;
+	DurianApiClient *m_api = nullptr;
 	std::function<void()> m_onToggleTransparentChat;
-	QNetworkAccessManager *m_net = nullptr;
 
 	// Tally header
 	QWidget *m_tallyBar = nullptr;
@@ -88,11 +95,17 @@ private:
 	QGridLayout *m_scenesGrid = nullptr;
 	QString m_lastSceneSignature;
 
-	// Stream metadata (Title + Category)
+	// Stream metadata (Title + Twitch Category autocomplete + YouTube Category)
 	QLineEdit *m_titleEdit = nullptr;
 	QLineEdit *m_gameEdit = nullptr;
+	QCompleter *m_gameCompleter = nullptr;
+	QStringListModel *m_gameModel = nullptr;
+	QTimer *m_gameSearchTimer = nullptr;
+	QComboBox *m_ytCategoryCombo = nullptr;
 	QPushButton *m_applyMetaBtn = nullptr;
 	bool m_metaLoadedOnce = false;
+	bool m_ytCategoriesLoaded = false;
+	bool m_suppressGameSearch = false;
 
 	// Status toast
 	QLabel *m_statusLabel = nullptr;
@@ -100,12 +113,14 @@ private:
 
 	// Timers & state tracking
 	QTimer *m_obsTimer = nullptr;
+	QTimer *m_audioTimer = nullptr;
 	QTimer *m_hudTimer = nullptr;
 	QElapsedTimer m_streamClock;
 	bool m_wasStreaming = false;
 	uint64_t m_prevBytesSent = 0;
 	qint64 m_prevBytesTimeMs = 0;
-	QString m_channelLogin;
+	int m_lastFpsTier = -1;     // 0=bad, 1=warn, 2=good
+	int m_lastDroppedTier = -1; // 0=idle, 1=good, 2=warn, 3=bad
 };
 
 } // namespace durian

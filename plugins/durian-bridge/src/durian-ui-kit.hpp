@@ -1,0 +1,100 @@
+/******************************************************************************
+    Durian Streaming Studio — Shared Native Qt 6 UI Kit (SVG Icons, Fonts, Toast)
+    Copyright (C) 2026 Cyber Haute Couture
+    License: GPL-2.0-or-later
+******************************************************************************/
+
+#pragma once
+
+#include <QColor>
+#include <QFont>
+#include <QIcon>
+#include <QLabel>
+#include <QString>
+#include <QTimer>
+
+namespace durian::ui {
+
+// ── Durian Broadcast Console Design Tokens (6 core hex values) ──
+namespace palette {
+constexpr const char *kCanvas = "#111216";        // Studio Slate (primary recess)
+constexpr const char *kSurface = "#181A20";       // Panel Deck (strips, inputs, active rows)
+constexpr const char *kSurfaceHover = "#20232B";  // Subtle hover lift
+constexpr const char *kBorder = "#262933";        // 1px Hairline Seam
+constexpr const char *kInk = "#ECEEF2";           // Chalk Ink (primary text & numbers)
+constexpr const char *kMuted = "#8E94A3";         // Muted Graphite (secondary context)
+constexpr const char *kAccent = "#D4A72C";        // Durian Gold (signature primary accent)
+constexpr const char *kAccentHover = "#E2B944";   // Durian Gold hover
+constexpr const char *kTally = "#E5484D";         // Broadcast Tally Red (LIVE / REC / Muted)
+constexpr const char *kSignal = "#2EB67D";        // Signal Mint (Connected / Healthy)
+constexpr const char *kInfo = "#4EA1F3";          // Broadcast Blue (Replay / Option A)
+} // namespace palette
+
+// Shared base QSS for all 11 native Qt 6 docks (zero duplication, consistent tokens)
+QString consoleBaseStyleSheet();
+
+// Cross-platform system fonts (no hardcoded Windows-only font assumptions)
+QFont uiFont(int pointSize = 9, QFont::Weight weight = QFont::Normal);
+QFont monoFont(int pointSize = 9, QFont::Weight weight = QFont::Bold);
+
+// Helper to update dynamic state property and repolish cleanly (Qt 6 idiomatic)
+void setWidgetRole(QWidget *w, const QString &objectName);
+
+// Crisp vector SVG icon rendered via Qt6::Svg with tint color (HiDPI-aware)
+QIcon svgIcon(const char *svgPathData, const QColor &color = QColor(226, 232, 240), int sizePx = 16);
+
+// Built-in minimal stroke SVG paths (24x24 viewBox, Lucide-style)
+namespace icons {
+constexpr const char *kPlay = "<polygon points='6,4 20,12 6,20' fill='currentColor'/>";
+constexpr const char *kStop = "<rect x='5' y='5' width='14' height='14' rx='2' fill='currentColor'/>";
+constexpr const char *kRecord = "<circle cx='12' cy='12' r='7' fill='currentColor'/>";
+constexpr const char *kBolt = "<polygon points='13,2 4,14 11,14 10,22 20,10 13,10' fill='none' stroke='currentColor' stroke-width='2' stroke-linejoin='round'/>";
+constexpr const char *kSliders = "<line x1='4' y1='6' x2='20' y2='6' stroke='currentColor' stroke-width='2' stroke-linecap='round'/>"
+				 "<circle cx='9' cy='6' r='2' fill='currentColor'/>"
+				 "<line x1='4' y1='12' x2='20' y2='12' stroke='currentColor' stroke-width='2' stroke-linecap='round'/>"
+				 "<circle cx='15' cy='12' r='2' fill='currentColor'/>"
+				 "<line x1='4' y1='18' x2='20' y2='18' stroke='currentColor' stroke-width='2' stroke-linecap='round'/>"
+				 "<circle cx='10' cy='18' r='2' fill='currentColor'/>";
+constexpr const char *kSwap = "<path d='M7 7h11l-3-3M17 17H6l3 3' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/>";
+constexpr const char *kChat = "<path d='M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z' fill='none' stroke='currentColor' stroke-width='2' stroke-linejoin='round'/>";
+constexpr const char *kMicOn = "<rect x='9' y='2' width='6' height='12' rx='3' fill='none' stroke='currentColor' stroke-width='2'/>"
+			       "<path d='M5 10a7 7 0 0 0 14 0M12 17v4M8 21h8' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round'/>";
+constexpr const char *kMicOff = "<rect x='9' y='2' width='6' height='12' rx='3' fill='none' stroke='currentColor' stroke-width='2'/>"
+				"<path d='M5 10a7 7 0 0 0 14 0M12 17v4M3 3l18 18' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round'/>";
+constexpr const char *kSpeakerOn = "<polygon points='11,5 6,9 2,9 2,15 6,15 11,19' fill='none' stroke='currentColor' stroke-width='2' stroke-linejoin='round'/>"
+				   "<path d='M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round'/>";
+constexpr const char *kSpeakerOff = "<polygon points='11,5 6,9 2,9 2,15 6,15 11,19' fill='none' stroke='currentColor' stroke-width='2' stroke-linejoin='round'/>"
+				    "<path d='M22 9l-6 6M16 9l6 6' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round'/>";
+constexpr const char *kEye = "<path d='M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7z' fill='none' stroke='currentColor' stroke-width='2'/>"
+			     "<circle cx='12' cy='12' r='3' fill='none' stroke='currentColor' stroke-width='2'/>";
+constexpr const char *kEdit = "<path d='M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/>";
+constexpr const char *kClose = "<path d='M18 6L6 18M6 6l12 12' fill='none' stroke='currentColor' stroke-width='2.2' stroke-linecap='round'/>";
+constexpr const char *kFlag = "<path d='M5 21V4m0 0h12l-2 5 2 5H5' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/>";
+constexpr const char *kTv = "<rect x='3' y='6' width='18' height='13' rx='2' fill='none' stroke='currentColor' stroke-width='2'/>"
+			    "<path d='M8 2l4 4 4-4' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round'/>";
+constexpr const char *kStar = "<polygon points='12,2 15,9 22,9 16.5,14 18.5,21 12,17 5.5,21 7.5,14 2,9 9,9' fill='none' stroke='currentColor' stroke-width='2' stroke-linejoin='round'/>";
+constexpr const char *kHeart = "<path d='M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21.3l7.8-7.8 1-1.1a5.5 5.5 0 0 0 0-7.8z' fill='none' stroke='currentColor' stroke-width='2' stroke-linejoin='round'/>";
+constexpr const char *kClock = "<circle cx='12' cy='12' r='9' fill='none' stroke='currentColor' stroke-width='2'/>"
+			       "<path d='M12 7v5l3 2' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round'/>";
+constexpr const char *kSmile = "<circle cx='12' cy='12' r='9' fill='none' stroke='currentColor' stroke-width='2'/>"
+			       "<path d='M8 14s1.5 2 4 2 4-2 4-2' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round'/>"
+			       "<circle cx='9' cy='10' r='1' fill='currentColor'/><circle cx='15' cy='10' r='1' fill='currentColor'/>";
+constexpr const char *kTrash = "<path d='M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/>";
+constexpr const char *kShield = "<path d='M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z' fill='none' stroke='currentColor' stroke-width='2' stroke-linejoin='round'/>";
+constexpr const char *kLayers = "<polygon points='12,2 2,7 12,12 22,7' fill='none' stroke='currentColor' stroke-width='2' stroke-linejoin='round'/>"
+				  "<polyline points='2,12 12,17 22,12' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/>"
+				  "<polyline points='2,17 12,22 22,17' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/>";
+} // namespace icons
+
+class DurianToast : public QLabel {
+	Q_OBJECT
+
+public:
+	explicit DurianToast(QWidget *parent = nullptr);
+	void showMessage(const QString &msg, bool isAlert = false, int durationMs = 2800);
+
+private:
+	QTimer *m_timer = nullptr;
+};
+
+} // namespace durian::ui

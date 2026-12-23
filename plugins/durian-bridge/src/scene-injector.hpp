@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include <QByteArray>
+#include <QHash>
 #include <QObject>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -30,10 +32,15 @@ public:
 	void stop();
 	uint16_t port() const { return m_port; }
 
+	static bool injectBrowserSource(const QString &name, const QString &url, int width = 1920, int height = 1080,
+					int fps = 60, bool rerouteAudio = false, QString *errorOut = nullptr);
+
 private:
 	void handleConnection();
 	void processHttpRequest(QTcpSocket *socket, const QByteArray &raw);
-	void sendJson(QTcpSocket *socket, int statusCode, const QByteArray &jsonBody);
+	void sendJson(QTcpSocket *socket, int statusCode, const QByteArray &jsonBody,
+		      const QByteArray &allowedOrigin = {});
+	static bool isLoopbackOrigin(const QByteArray &origin);
 
 	QByteArray buildHealthJson() const;
 	QByteArray buildTelemetryJson() const;
@@ -49,6 +56,7 @@ private:
 	VibeFrameTap *m_vibeTap = nullptr;
 	DockManager *m_docks = nullptr;
 	QTcpServer *m_server = nullptr;
+	QHash<QTcpSocket *, QByteArray> m_buffers;
 	uint16_t m_port = 4466;
 };
 

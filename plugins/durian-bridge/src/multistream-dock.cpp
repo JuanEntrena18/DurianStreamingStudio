@@ -1,103 +1,113 @@
 /******************************************************************************
     Durian Streaming Studio — 100% Native Qt 6 Multistream RTMP Dock
-    Broadcast-grade UI with edit mode, key visibility toggle & no-flicker sync
+    Broadcast-grade UI with edit mode, key visibility toggle & in-place updates
     Copyright (C) 2026 Cyber Haute Couture
     License: GPL-2.0-or-later
 ******************************************************************************/
 
 #include "multistream-dock.hpp"
+#include "durian-ui-kit.hpp"
 #include "multistream-manager.hpp"
 
 #include <obs-frontend-api.h>
 
 #include <QHBoxLayout>
 #include <QJsonArray>
-#include <QJsonObject>
 #include <QScrollArea>
+#include <QSet>
+#include <QStyle>
 
 namespace durian {
+
+namespace {
+
+void setObjectNameRepolish(QWidget *w, const QString &objName)
+{
+	if (w && w->objectName() != objName) {
+		w->setObjectName(objName);
+		w->style()->unpolish(w);
+		w->style()->polish(w);
+	}
+}
+
+} // namespace
 
 MultistreamDockWidget::MultistreamDockWidget(MultistreamManager *manager, QWidget *parent)
 	: QWidget(parent),
 	  m_manager(manager)
 {
-	setObjectName("msRoot");
+	setProperty("durianRoot", true);
 	setMinimumSize(260, 240);
-	setStyleSheet(
-		"QWidget#msRoot { background: #0a0c14; color: #f1f5f9; font-family: 'Segoe UI', sans-serif; }"
-		"QWidget#msCard { background: #121624; border: 1px solid #21273c; border-radius: 9px; }"
-		"QWidget#msCardLive { background: #102420; border: 1.5px solid #10b981; border-radius: 9px; }"
-		"QLabel#msTitle { color: #f8fafc; font-size: 12px; font-weight: 800; }"
-		"QLabel#msSub { color: #94a3b8; font-size: 10px; font-weight: 600; }"
-		"QLabel#msErr { color: #fca5a5; font-size: 10px; font-weight: 700; }"
-		"QLabel#pillLive { background: #10b981; color: #052e16; border-radius: 4px; padding: 2px 6px; font-size: 9px; font-weight: 900; }"
-		"QLabel#pillWarn { background: #f59e0b; color: #1c1917; border-radius: 4px; padding: 2px 6px; font-size: 9px; font-weight: 900; }"
-		"QLabel#pillIdle { background: #1e2438; color: #94a3b8; border-radius: 4px; padding: 2px 6px; font-size: 9px; font-weight: 800; }"
-		"QLineEdit, QComboBox { background: #0e111d; color: #f8fafc; border: 1px solid #27304a; border-radius: 6px; padding: 6px 8px; font-size: 11px; }"
-		"QLineEdit:focus, QComboBox:focus { border-color: #8b5cf6; }"
-		"QPushButton { background: #161b2c; color: #e2e8f0; border: 1px solid #29314a; border-radius: 7px; padding: 6px 9px; font-size: 11px; font-weight: 800; }"
-		"QPushButton:hover { background: #1f263d; border-color: #8b5cf6; color: #ffffff; }"
-		"QPushButton#primary { background: #6d28d9; border-color: #a78bfa; color: #ffffff; }"
-		"QPushButton#primary:hover { background: #7c3aed; }"
-		"QPushButton#startBtn { background: #0f3d2e; border: 1px solid #10b981; color: #d1fae5; }"
-		"QPushButton#startBtn:hover { background: #14533e; color: #ffffff; }"
-		"QPushButton#startBtn:disabled { background: #141827; border-color: #21273c; color: #475569; }"
-		"QPushButton#stopBtn { background: #5c141d; border: 1px solid #ef4444; color: #fecaca; }"
-		"QPushButton#stopBtn:hover { background: #7f1d1d; color: #ffffff; }");
+	setStyleSheet(ui::consoleBaseStyleSheet());
 
-	auto *rootLayout = new QVBoxLayout(this);
-	rootLayout->setContentsMargins(10, 10, 10, 10);
-	rootLayout->setSpacing(8);
+	auto *outer = new QVBoxLayout(this);
+	outer->setContentsMargins(0, 0, 0, 0);
+	outer->setSpacing(0);
 
-	// ── 1. HEADER ──
-	auto *headerRow = new QHBoxLayout();
+	// ── 1. HEADER STRIP ──
+	auto *header = new QWidget(this);
+	header->setObjectName("durianHeader");
+	auto *headerRow = new QHBoxLayout(header);
+	headerRow->setContentsMargins(10, 8, 10, 8);
 	headerRow->setSpacing(6);
 	auto *titleCol = new QVBoxLayout();
 	titleCol->setSpacing(1);
-	auto *title = new QLabel("MULTISTREAM RTMP", this);
-	title->setObjectName("msTitle");
+	auto *title = new QLabel("Multistream RTMP", header);
+	title->setObjectName("dockTitle");
 	titleCol->addWidget(title);
 
-	m_mainStreamLbl = new QLabel("Encoder GPU compartido · 0% carga extra", this);
-	m_mainStreamLbl->setObjectName("msSub");
+	m_mainStreamLbl = new QLabel("Encoder GPU compartido", header);
+	m_mainStreamLbl->setObjectName("mutedText");
 	titleCol->addWidget(m_mainStreamLbl);
 	headerRow->addLayout(titleCol, 1);
 
-	m_toggleAddBtn = new QPushButton("+ Destino", this);
-	m_toggleAddBtn->setObjectName("primary");
+	m_toggleAddBtn = new QPushButton("+ Destino", header);
+	m_toggleAddBtn->setObjectName("btnAccent");
 	m_toggleAddBtn->setCheckable(true);
 	connect(m_toggleAddBtn, &QPushButton::toggled, this, [this](bool on) {
 		if (!on) resetForm();
 		m_addPanel->setVisible(on);
 	});
 	headerRow->addWidget(m_toggleAddBtn);
-	rootLayout->addLayout(headerRow);
+	outer->addWidget(header);
+
+	auto *body = new QWidget(this);
+	body->setProperty("durianRoot", true);
+	auto *rootLayout = new QVBoxLayout(body);
+	rootLayout->setContentsMargins(10, 9, 10, 9);
+	rootLayout->setSpacing(8);
 
 	// Global Start All / Stop All bar
 	auto *bulkRow = new QHBoxLayout();
 	bulkRow->setSpacing(6);
-	m_startAllBtn = new QPushButton("▶ Iniciar todos", this);
-	m_startAllBtn->setObjectName("startBtn");
+	m_startAllBtn = new QPushButton("Iniciar todos", body);
+	m_startAllBtn->setObjectName("btnStart");
 	connect(m_startAllBtn, &QPushButton::clicked, this, [this]() {
 		if (!m_manager) return;
-		m_manager->startAllTargets();
-		refreshTargets(true);
+		const QString err = m_manager->startAllTargets();
+		if (!err.isEmpty()) {
+			m_feedbackLbl->setText(err);
+			m_feedbackLbl->show();
+		} else {
+			m_feedbackLbl->hide();
+		}
+		refreshTargets();
 	});
 	bulkRow->addWidget(m_startAllBtn, 1);
 
-	m_stopAllBtn = new QPushButton("■ Detener todos", this);
-	m_stopAllBtn->setObjectName("stopBtn");
+	m_stopAllBtn = new QPushButton("Detener todos", body);
+	m_stopAllBtn->setObjectName("btnDanger");
 	connect(m_stopAllBtn, &QPushButton::clicked, this, [this]() {
 		if (!m_manager) return;
 		m_manager->stopAllTargets();
-		refreshTargets(true);
+		refreshTargets();
 	});
 	bulkRow->addWidget(m_stopAllBtn, 1);
 	rootLayout->addLayout(bulkRow);
 
 	// ── 2. ADD / EDIT TARGET FORM ──
-	m_addPanel = new QWidget(this);
-	m_addPanel->setObjectName("msCard");
+	m_addPanel = new QFrame(body);
+	m_addPanel->setObjectName("durianStrip");
 	auto *formLay = new QVBoxLayout(m_addPanel);
 	formLay->setContentsMargins(9, 9, 9, 9);
 	formLay->setSpacing(6);
@@ -107,7 +117,7 @@ MultistreamDockWidget::MultistreamDockWidget(MultistreamManager *manager, QWidge
 	m_platformCombo->addItem("Twitch", "twitch");
 	m_platformCombo->addItem("Kick", "kick");
 	m_platformCombo->addItem("RTMP Personalizado", "custom");
-	connect(m_platformCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
+	connect(m_platformCombo, &QComboBox::currentIndexChanged, this, [this](int idx) {
 		if (!m_editingId.isEmpty()) return;
 		const QString p = m_platformCombo->itemData(idx).toString();
 		if (p == "youtube") {
@@ -141,7 +151,8 @@ MultistreamDockWidget::MultistreamDockWidget(MultistreamManager *manager, QWidge
 	m_keyEdit->setPlaceholderText("Clave de emisión (Stream Key)");
 	keyRow->addWidget(m_keyEdit, 1);
 
-	auto *eyeBtn = new QPushButton("👁", m_addPanel);
+	auto *eyeBtn = new QPushButton(m_addPanel);
+	eyeBtn->setIcon(ui::svgIcon(ui::icons::kEye, QColor("#e2e8f0"), 14));
 	eyeBtn->setCheckable(true);
 	eyeBtn->setFixedWidth(30);
 	eyeBtn->setToolTip("Mostrar / Ocultar Stream Key");
@@ -153,13 +164,12 @@ MultistreamDockWidget::MultistreamDockWidget(MultistreamManager *manager, QWidge
 
 	m_autoCheck = new QCheckBox("Auto-iniciar con la transmisión principal", m_addPanel);
 	m_autoCheck->setChecked(true);
-	m_autoCheck->setStyleSheet("color: #cbd5e1; font-size: 11px;");
 	formLay->addWidget(m_autoCheck);
 
 	auto *formBtns = new QHBoxLayout();
 	formBtns->setSpacing(6);
 	m_saveBtn = new QPushButton("Guardar destino", m_addPanel);
-	m_saveBtn->setObjectName("primary");
+	m_saveBtn->setObjectName("btnAccent");
 	connect(m_saveBtn, &QPushButton::clicked, this, &MultistreamDockWidget::handleSaveTarget);
 	formBtns->addWidget(m_saveBtn, 1);
 
@@ -175,32 +185,47 @@ MultistreamDockWidget::MultistreamDockWidget(MultistreamManager *manager, QWidge
 	m_addPanel->hide();
 	rootLayout->addWidget(m_addPanel);
 
-	// ── 3. TARGETS LIST ──
-	auto *scroll = new QScrollArea(this);
+	// ── 3. TARGETS LIST (IN-PLACE UPDATED STRIPS) ──
+	auto *scroll = new QScrollArea(body);
 	scroll->setWidgetResizable(true);
 	scroll->setFrameShape(QFrame::NoFrame);
 	scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 	m_listContainer = new QWidget(scroll);
-	m_listContainer->setObjectName("msRoot");
+	m_listContainer->setProperty("durianRoot", true);
 	m_listLayout = new QVBoxLayout(m_listContainer);
 	m_listLayout->setContentsMargins(0, 0, 0, 0);
-	m_listLayout->setSpacing(7);
+	m_listLayout->setSpacing(6);
+
+	m_emptyLbl = new QLabel(
+		"Sin destinos RTMP secundarios.\nAñade YouTube Live, Kick o Twitch con '+ Destino'.",
+		m_listContainer);
+	m_emptyLbl->setObjectName("emptyState");
+	m_emptyLbl->setAlignment(Qt::AlignCenter);
+	m_emptyLbl->setWordWrap(true);
+	m_listLayout->addWidget(m_emptyLbl);
 	m_listLayout->addStretch(1);
+
 	scroll->setWidget(m_listContainer);
 	rootLayout->addWidget(scroll, 1);
 
-	m_feedbackLbl = new QLabel(this);
-	m_feedbackLbl->setObjectName("msSub");
+	m_feedbackLbl = new QLabel(body);
+	m_feedbackLbl->setObjectName("mutedText");
 	m_feedbackLbl->setWordWrap(true);
 	m_feedbackLbl->hide();
 	rootLayout->addWidget(m_feedbackLbl);
 
+	outer->addWidget(body, 1);
+
+	if (m_manager) {
+		connect(m_manager, &MultistreamManager::targetsChanged, this, &MultistreamDockWidget::refreshTargets);
+	}
+
 	m_pollTimer = new QTimer(this);
 	m_pollTimer->setInterval(2000);
-	connect(m_pollTimer, &QTimer::timeout, this, [this]() { refreshTargets(false); });
+	connect(m_pollTimer, &QTimer::timeout, this, &MultistreamDockWidget::refreshTargets);
 	m_pollTimer->start();
 
-	refreshTargets(true);
+	refreshTargets();
 }
 
 void MultistreamDockWidget::resetForm()
@@ -250,148 +275,183 @@ void MultistreamDockWidget::handleSaveTarget()
 	m_addPanel->hide();
 	m_feedbackLbl->setText(wasEdit ? "✓ Destino RTMP actualizado." : "✓ Destino RTMP guardado.");
 	m_feedbackLbl->show();
-	refreshTargets(true);
+	refreshTargets();
 }
 
-void MultistreamDockWidget::refreshTargets(bool force)
+MultistreamDockWidget::TargetCardWidgets MultistreamDockWidget::createTargetCard(const QString &id)
+{
+	TargetCardWidgets w;
+	w.card = new QFrame(m_listContainer);
+	w.card->setObjectName("durianStrip");
+
+	auto *cLay = new QVBoxLayout(w.card);
+	cLay->setContentsMargins(9, 8, 9, 8);
+	cLay->setSpacing(5);
+
+	auto *topRow = new QHBoxLayout();
+	topRow->setSpacing(6);
+
+	w.pill = new QLabel("Listo", w.card);
+	w.pill->setObjectName("pillIdle");
+	topRow->addWidget(w.pill);
+
+	w.titleLbl = new QLabel(w.card);
+	w.titleLbl->setObjectName("dockTitle");
+	topRow->addWidget(w.titleLbl, 1);
+
+	w.actionBtn = new QPushButton("Iniciar", w.card);
+	w.actionBtn->setObjectName("btnStart");
+	connect(w.actionBtn, &QPushButton::clicked, this, [this, id]() {
+		if (!m_manager || !m_cards.contains(id)) return;
+		if (m_cards[id].active || m_cards[id].starting) {
+			m_manager->stopTarget(id);
+			m_feedbackLbl->hide();
+		} else {
+			QString err;
+			if (!m_manager->startTarget(id, &err)) {
+				m_feedbackLbl->setText(err);
+				m_feedbackLbl->show();
+			} else {
+				m_feedbackLbl->hide();
+			}
+		}
+		refreshTargets();
+	});
+	topRow->addWidget(w.actionBtn);
+
+	w.editBtn = new QPushButton(w.card);
+	w.editBtn->setIcon(ui::svgIcon(ui::icons::kEdit, QColor("#e2e8f0"), 13));
+	w.editBtn->setFixedWidth(28);
+	w.editBtn->setToolTip("Editar destino");
+	connect(w.editBtn, &QPushButton::clicked, this, [this, id]() {
+		if (!m_cards.contains(id)) return;
+		const TargetCardWidgets &card = m_cards[id];
+		openFormForEdit(id, card.platform, card.name, card.server, card.autoStart);
+	});
+	topRow->addWidget(w.editBtn);
+
+	auto *delBtn = new QPushButton(w.card);
+	delBtn->setIcon(ui::svgIcon(ui::icons::kClose, QColor("#fca5a5"), 12));
+	delBtn->setFixedWidth(28);
+	delBtn->setToolTip("Eliminar destino");
+	connect(delBtn, &QPushButton::clicked, this, [this, id]() {
+		if (!m_manager) return;
+		m_manager->removeTarget(id);
+		refreshTargets();
+	});
+	topRow->addWidget(delBtn);
+	cLay->addLayout(topRow);
+
+	w.metaLbl = new QLabel(w.card);
+	w.metaLbl->setObjectName("mutedText");
+	cLay->addWidget(w.metaLbl);
+
+	w.errLbl = new QLabel(w.card);
+	w.errLbl->setObjectName("errText");
+	w.errLbl->setWordWrap(true);
+	w.errLbl->hide();
+	cLay->addWidget(w.errLbl);
+
+	return w;
+}
+
+void MultistreamDockWidget::updateTargetCard(TargetCardWidgets &w, const QJsonObject &o, bool mainLive)
+{
+	w.platform = o.value("platform").toString();
+	w.name = o.value("name").toString();
+	w.server = o.value("server").toString();
+	w.autoStart = o.value("autoStart").toBool();
+	w.starting = o.value("starting").toBool();
+	w.active = o.value("active").toBool();
+
+	const bool hasKey = o.value("hasKey").toBool();
+	const bool reconnecting = o.value("reconnecting").toBool();
+	const double mb = o.value("totalBytes").toDouble() / (1024.0 * 1024.0);
+	const int dropped = o.value("droppedFrames").toInt();
+	const QString lastErr = o.value("lastError").toString();
+
+	setObjectNameRepolish(w.card, w.active ? QStringLiteral("durianStripOk") : QStringLiteral("durianStrip"));
+
+	w.pill->setText(w.active ? QStringLiteral("En directo")
+				 : (w.starting ? QStringLiteral("Conectando")
+					       : (reconnecting ? QStringLiteral("Reconectando") : QStringLiteral("Listo"))));
+	setObjectNameRepolish(w.pill, w.active ? QStringLiteral("pillOk")
+					       : ((w.starting || reconnecting) ? QStringLiteral("pillWarn")
+									       : QStringLiteral("pillIdle")));
+
+	w.titleLbl->setText(w.name);
+
+	if (w.active || w.starting) {
+		w.actionBtn->setText(QStringLiteral("Detener"));
+		w.actionBtn->setEnabled(true);
+		setObjectNameRepolish(w.actionBtn, QStringLiteral("btnDanger"));
+	} else {
+		w.actionBtn->setText(QStringLiteral("Iniciar"));
+		w.actionBtn->setEnabled(hasKey);
+		w.actionBtn->setToolTip(mainLive ? QStringLiteral("Iniciar emisión RTMP secundaria")
+						 : QStringLiteral("Inicia primero la emisión principal en OBS"));
+		setObjectNameRepolish(w.actionBtn, QStringLiteral("btnStart"));
+	}
+
+	w.editBtn->setEnabled(!w.active && !w.starting);
+
+	const QString meta =
+		w.active ? QStringLiteral("%1 MB enviados, %2 frames perdidos").arg(QString::number(mb, 'f', 1)).arg(dropped)
+			 : (w.starting ? QStringLiteral("Conectando a ") + w.server
+				       : (!hasKey ? QStringLiteral("Falta la Stream Key (edita este destino)")
+						  : (w.autoStart ? QStringLiteral("Auto-inicio activado — ") + w.server
+								 : QStringLiteral("Inicio manual — ") + w.server)));
+	w.metaLbl->setText(meta);
+
+	if (lastErr.isEmpty()) {
+		w.errLbl->hide();
+	} else {
+		w.errLbl->setText(lastErr);
+		w.errLbl->show();
+	}
+}
+
+void MultistreamDockWidget::refreshTargets()
 {
 	if (!m_manager) return;
 
 	const bool mainLive = obs_frontend_streaming_active();
-	m_mainStreamLbl->setText(mainLive ? "● Emisión principal ACTIVA · 0% carga GPU extra"
+	m_mainStreamLbl->setText(mainLive ? "Emisión principal activa, encoder GPU compartido"
 					  : "Inicia la emisión principal para activar destinos");
 
 	const QJsonArray arr = m_manager->statusJson();
-	m_startAllBtn->setEnabled(mainLive && !arr.isEmpty());
+	m_startAllBtn->setEnabled(!arr.isEmpty());
 	m_stopAllBtn->setEnabled(!arr.isEmpty());
+	m_emptyLbl->setVisible(arr.isEmpty());
 
-	// Compute compact state signature to avoid destroying buttons while user is clicking
-	QString sig = mainLive ? "1|" : "0|";
-	for (const QJsonValue &v : arr) {
-		const QJsonObject o = v.toObject();
-		const double mb = o.value("totalBytes").toDouble() / (1024.0 * 1024.0);
-		sig += QString("%1:%2:%3:%4:%5:%6:%7|")
-			       .arg(o.value("id").toString())
-			       .arg(o.value("name").toString())
-			       .arg(o.value("active").toBool())
-			       .arg(o.value("reconnecting").toBool())
-			       .arg(QString::number(mb, 'f', 1))
-			       .arg(o.value("droppedFrames").toInt())
-			       .arg(o.value("lastError").toString());
-	}
-	if (!force && sig == m_lastSignature) {
-		return;
-	}
-	m_lastSignature = sig;
+	QSet<QString> seenIds;
+	seenIds.reserve(arr.size());
 
-	while (m_listLayout->count() > 1) {
-		QLayoutItem *it = m_listLayout->takeAt(0);
-		if (QWidget *w = it->widget()) w->deleteLater();
-		delete it;
-	}
-
-	if (arr.isEmpty()) {
-		auto *empty = new QLabel(
-			"Sin destinos RTMP secundarios.\nPulsa '+ Destino' para añadir YouTube Live, Kick o Twitch.",
-			m_listContainer);
-		empty->setObjectName("msSub");
-		empty->setAlignment(Qt::AlignCenter);
-		empty->setWordWrap(true);
-		m_listLayout->insertWidget(0, empty);
-		return;
-	}
-
-	int rowIdx = 0;
 	for (const QJsonValue &v : arr) {
 		const QJsonObject o = v.toObject();
 		const QString id = o.value("id").toString();
-		const QString name = o.value("name").toString();
-		const QString platRaw = o.value("platform").toString();
-		const QString plat = platRaw.toUpper();
-		const QString server = o.value("server").toString();
-		const bool hasKey = o.value("hasKey").toBool();
-		const bool active = o.value("active").toBool();
-		const bool reconnecting = o.value("reconnecting").toBool();
-		const bool autoStart = o.value("autoStart").toBool();
-		const double mb = o.value("totalBytes").toDouble() / (1024.0 * 1024.0);
-		const int dropped = o.value("droppedFrames").toInt();
-		const QString lastErr = o.value("lastError").toString();
+		if (id.isEmpty()) continue;
+		seenIds.insert(id);
 
-		auto *card = new QWidget(m_listContainer);
-		card->setObjectName(active ? "msCardLive" : "msCard");
-		auto *cLay = new QVBoxLayout(card);
-		cLay->setContentsMargins(9, 8, 9, 8);
-		cLay->setSpacing(5);
+		auto it = m_cards.find(id);
+		if (it == m_cards.end()) {
+			TargetCardWidgets created = createTargetCard(id);
+			// Insert before trailing stretch (last item in m_listLayout)
+			m_listLayout->insertWidget(m_listLayout->count() - 1, created.card);
+			it = m_cards.insert(id, created);
+		}
+		updateTargetCard(it.value(), o, mainLive);
+	}
 
-		auto *topRow = new QHBoxLayout();
-		topRow->setSpacing(5);
-
-		auto *pill = new QLabel(active ? "● LIVE" : (reconnecting ? "● RECON." : "LISTO"), card);
-		pill->setObjectName(active ? "pillLive" : (reconnecting ? "pillWarn" : "pillIdle"));
-		topRow->addWidget(pill);
-
-		auto *lbl = new QLabel(QString("[%1] %2").arg(plat, name), card);
-		lbl->setObjectName("msTitle");
-		topRow->addWidget(lbl, 1);
-
-		if (active) {
-			auto *stopBtn = new QPushButton("Detener", card);
-			stopBtn->setObjectName("stopBtn");
-			connect(stopBtn, &QPushButton::clicked, this, [this, id]() {
-				m_manager->stopTarget(id);
-				refreshTargets(true);
-			});
-			topRow->addWidget(stopBtn);
+	// Remove cards for deleted targets only
+	for (auto it = m_cards.begin(); it != m_cards.end();) {
+		if (!seenIds.contains(it.key())) {
+			m_listLayout->removeWidget(it.value().card);
+			it.value().card->deleteLater();
+			it = m_cards.erase(it);
 		} else {
-			auto *startBtn = new QPushButton("Iniciar", card);
-			startBtn->setObjectName("startBtn");
-			startBtn->setEnabled(mainLive && hasKey);
-			connect(startBtn, &QPushButton::clicked, this, [this, id]() {
-				QString err;
-				if (!m_manager->startTarget(id, &err)) {
-					m_feedbackLbl->setText("⚠ " + err);
-					m_feedbackLbl->show();
-				}
-				refreshTargets(true);
-			});
-			topRow->addWidget(startBtn);
+			++it;
 		}
-
-		auto *editBtn = new QPushButton("✎", card);
-		editBtn->setFixedWidth(26);
-		editBtn->setToolTip("Editar destino");
-		editBtn->setEnabled(!active);
-		connect(editBtn, &QPushButton::clicked, this, [this, id, platRaw, name, server, autoStart]() {
-			openFormForEdit(id, platRaw, name, server, autoStart);
-		});
-		topRow->addWidget(editBtn);
-
-		auto *delBtn = new QPushButton("✕", card);
-		delBtn->setFixedWidth(26);
-		delBtn->setToolTip("Eliminar destino");
-		connect(delBtn, &QPushButton::clicked, this, [this, id]() {
-			m_manager->removeTarget(id);
-			refreshTargets(true);
-		});
-		topRow->addWidget(delBtn);
-		cLay->addLayout(topRow);
-
-		const QString meta =
-			active ? QString("%1 MB enviados · %2 frames perdidos").arg(QString::number(mb, 'f', 1)).arg(dropped)
-			       : (!hasKey ? "⚠ Falta Stream Key (pulsa ✎ para añadirla)"
-					  : (autoStart ? "Auto-inicio activado · " + server : "Inicio manual · " + server));
-		auto *metaLbl = new QLabel(meta, card);
-		metaLbl->setObjectName("msSub");
-		cLay->addWidget(metaLbl);
-
-		if (!lastErr.isEmpty()) {
-			auto *errLbl = new QLabel("⚠ " + lastErr, card);
-			errLbl->setObjectName("msErr");
-			errLbl->setWordWrap(true);
-			cLay->addWidget(errLbl);
-		}
-
-		m_listLayout->insertWidget(rowIdx++, card);
 	}
 }
 

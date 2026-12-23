@@ -1,5 +1,6 @@
 /* ------------------------------------------------------------------------- *
  * Durian Streaming Studio — Official Qt 6 Theme Variant ("Durian Obsidian") *
+ * Broadcast Console Slate + Durian Gold (#D4A72C) + Tally Red (#E5484D)     *
  * Copyright (C) 2026 Cyber Haute Couture                                    *
  * License: GPL-2.0-or-later                                                 *
  * ------------------------------------------------------------------------- */
@@ -13,68 +14,68 @@
 }
 
 @OBSThemeVars {
-    --grey1: #7b7999;
-    --grey2: #5d5a7a;
-    --grey3: #2a2744;
-    --grey4: #1d1a33;
-    --grey5: #151326;
-    --grey6: #0e0c1b;
-    --grey7: #090814;
-    --grey8: #06050d;
+    --grey1: #8E94A3;
+    --grey2: #5C6270;
+    --grey3: #2E323E;
+    --grey4: #242731;
+    --grey5: #1C1E25;
+    --grey6: #181A20;
+    --grey7: #111216;
+    --grey8: #0C0D10;
 
-    --primary: #7c3aed;
-    --primary_light: #9333ea;
-    --primary_dark: #5b21b6;
+    --primary: #D4A72C;
+    --primary_light: #E2B944;
+    --primary_dark: #A8821D;
 
-    --border_color: #23203d;
+    --border_color: #262933;
 
-    --input_bg: #0c0a18;
-    --input_bg_hover: #131026;
-    --input_bg_focus: #0a0916;
+    --input_bg: #14161B;
+    --input_bg_hover: #181A20;
+    --input_bg_focus: #111216;
 
-    --list_item_bg_selected: rgba(124, 58, 237, 0.34);
-    --list_item_bg_hover: rgba(124, 58, 237, 0.18);
+    --list_item_bg_selected: rgba(212, 167, 44, 0.28);
+    --list_item_bg_hover: rgba(212, 167, 44, 0.14);
 
-    --input_border: #2c284a;
-    --input_border_hover: #4c3f7a;
-    --input_border_focus: #8b5cf6;
+    --input_border: #262933;
+    --input_border_hover: #3B4050;
+    --input_border_focus: #D4A72C;
 
-    --button_bg: #1a1730;
-    --button_bg_hover: #28224a;
-    --button_bg_down: #120f24;
-    --button_bg_disabled: #100e1e;
+    --button_bg: #181A20;
+    --button_bg_hover: #22252E;
+    --button_bg_down: #14161B;
+    --button_bg_disabled: #14161B;
 
-    --button_bg_red: #7f1d1d;
-    --button_bg_red_hover: #991b1b;
-    --button_bg_red_down: #5c1414;
+    --button_bg_red: #A32E33;
+    --button_bg_red_hover: #C7363B;
+    --button_bg_red_down: #7D2226;
 
-    --button_border: #2e2950;
-    --button_border_hover: #8b5cf6;
-    --button_border_focus: #22d3ee;
+    --button_border: #2A2E3A;
+    --button_border_hover: #454B5E;
+    --button_border_focus: #D4A72C;
 
-    --tab_bg_down: #1f1a3c;
-    --tab_border_hover: #8b5cf6;
-    --tab_border_focus: #22d3ee;
-    --tab_border_selected: #7c3aed;
+    --tab_bg_down: #1E2129;
+    --tab_border_hover: #454B5E;
+    --tab_border_focus: #D4A72C;
+    --tab_border_selected: #D4A72C;
 
-    --scrollbar_handle: #272442;
-    --scrollbar_hover: #7c3aed;
-    --scrollbar_down: #6d28d9;
-    --scrollbar_border: #151326;
+    --scrollbar_handle: #2A2E3A;
+    --scrollbar_hover: #D4A72C;
+    --scrollbar_down: #A8821D;
+    --scrollbar_border: #111216;
 
-    --toolbutton_bg: #151326;
-    --toolbutton_bg_hover: #262147;
-    --toolbutton_bg_down: #100e1e;
+    --toolbutton_bg: #181A20;
+    --toolbutton_bg_hover: #242731;
+    --toolbutton_bg_down: #14161B;
 }
 
 QMainWindow, QDialog {
-    background-color: var(--grey8);
+    background-color: var(--grey7);
 }
 
 QMainWindow::separator {
-    background-color: var(--grey7);
-    width: 3px;
-    height: 3px;
+    background-color: var(--border_color);
+    width: 2px;
+    height: 2px;
 }
 
 QMainWindow::separator:hover {
@@ -89,12 +90,12 @@ QDockWidget::title {
 }
 
 QMenuBar {
-    background-color: var(--grey7);
+    background-color: var(--grey6);
     border-bottom: 1px solid var(--border_color);
 }
 
 QMenuBar::item:selected {
-    background-color: rgba(124, 58, 237, 0.25);
+    background-color: rgba(212, 167, 44, 0.20);
 }
 
 QMenu {
@@ -107,12 +108,12 @@ QMenu::separator {
 }
 
 QPushButton:checked {
-    background-color: var(--primary);
-    border-color: #a78bfa;
-    color: #ffffff;
+    background-color: rgba(212, 167, 44, 0.24);
+    border-color: var(--primary);
+    color: #F7E19C;
 }
 
 QStatusBar {
-    background-color: var(--grey7);
+    background-color: var(--grey6);
     border-top: 1px solid var(--border_color);
 }

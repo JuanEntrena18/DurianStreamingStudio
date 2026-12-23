@@ -21,10 +21,10 @@
 
 **Durian Streaming Studio** es un fork nativo y de código abierto de [OBS Studio](https://obsproject.com/) que integra directamente en **C++ / Qt 6 / `libobs`** las herramientas modernas que un streamer necesita en directo —sin suscripciones en la nube, sin depender de servicios externos y con el mínimo consumo de CPU/GPU:
 
-- **100% Local-First:** Tus tokens (cifrados con AES-256-GCM), escenas, configuraciones, historial y estadísticas viven exclusivamente en tu máquina.
-- **Módulos críticos en Qt 6 nativo (0% sobrecarga web):** Chat Transparente sobre juegos con click-through Win32, Acciones Rápidas, Feed de Actividad unificado (Twitch + YouTube), Multistream RTMP con encoder GPU compartido y comprobador de actualizaciones en GitHub.
-- **Ecosistema de Overlays y Analítica integrado:** Más de **57 overlays** listos para usar con inyección en **1 clic** directamente como `Browser Source` en `libobs`, más panel de KPIs, sorteos, predicciones y chat multistream.
-- **Migración sin fricción desde OBS Studio:** Importador integrado de escenas y perfiles existentes sin sobrescribir tu instalación original de OBS.
+- **100% Local-First:** Tus tokens (cifrados con AES-256-GCM en el motor y Stream Keys RTMP cifradas con DPAPI en Windows), escenas, configuraciones, historial y estadísticas viven exclusivamente en tu máquina.
+- **11 Docks 100% Nativos en Qt 6 (0 docks CEF al arrancar):** Gestor del Stream, Chat Multistream, Feed de Actividad (TW + YT), Acciones Rápidas, Multistream RTMP con encoder GPU compartido, Estadísticas visuales interactivas, Sorteos, Predicciones, Catálogo de +57 Game Overlays, Vibe Daemons, Configuración y Chat Transparente sobre juegos con click-through Win32 y atajos configurables en OBS.
+- **Ecosistema de Overlays integrado:** Más de **57 overlays** listos para usar con inyección en **1 clic** directamente como `Browser Source` en `libobs`.
+- **Migración sin fricción desde OBS Studio:** Importador integrado de escenas y perfiles existentes (compatible con modo portable y respaldo seguro) sin sobrescribir tu instalación original de OBS.
 
 ---
 
@@ -54,20 +54,21 @@
 
 El núcleo diferencial de Durian Streaming Studio reside en el módulo de primera clase [`plugins/durian-bridge/`](plugins/durian-bridge/), acoplado a `libobs` y al motor local (`durian-engine`):
 
-### Módulos 100% Nativos (C++ / Qt 6 / `libobs`)
+### Módulos 100% Nativos (C++ / Qt 6 / `libobs` — 0 docks CEF)
 | Módulo | Descripción |
 | --- | --- |
-| **Chat Transparente Nativo** | Ventana transparente per-pixel (`WA_TranslucentBackground` + `QPainter`) con 3 estilos (**Solo Texto Pro**, **Tarjetas Cristal**, **Compacto**), modo Click-Through Win32 (`Ctrl+Shift+T`), auto-ocultado y recepción SSE en tiempo real. |
-| **Durian: Acciones Rápidas** | Edición rápida de título (Twitch + YouTube), comandos de moderación/directo en 1 clic, cambio directo de escenas `libobs`, grabación, Replay Buffer y toggle del chat transparente. |
-| **Durian: Feed de Actividad (TW + YT)** | Feed unificado en tiempo real (follows, subs, bits, raids, superchats) con filtros por plataforma/evento y simulador integrado. |
-| **Durian: Multistream RTMP** | Emisión simultánea a múltiples destinos (YouTube, Twitch, Kick, RTMP personalizado) **compartiendo el mismo encoder GPU** (`obs_encoder_t`, 0% carga extra de GPU) con estadísticas de tráfico y frames perdidos. |
-| **Vibe Frame Tap** | Captura de baja latencia (`160×90 @ 2 FPS`) directa sobre `obs_get_video()` para efectos reactivos y daemons visuales. |
-| **Importador de OBS & Onboarding** | Asistente de inicio rápido y migración segura desde OBS Studio sin tocar la configuración original. |
-| **Actualizador GitHub Releases** | Comprobación silenciosa al arranque y manual desde *Herramientas → Durian: Buscar actualizaciones (GitHub)*. |
-
-### Paneles Web integrados (CEF Docks)
-- **+57 Overlays** con vista previa e inyección directa en 1 clic en la escena activa de `libobs`.
-- **Estadísticas y KPIs** en directo, Dashboard de control, Chat Multistream, Sorteos, Predicciones y Configuración de cuentas (Twitch + YouTube).
+| **Chat Transparente Nativo + TTS** | Ventana transparente per-pixel (`WA_TranslucentBackground` + `QPainter`) con 3 estilos (**Solo Texto Pro**, **Tarjetas Cristal**, **Compacto**), modo Click-Through Win32 (`Ctrl+Shift+T` + atajos personalizables en OBS) y lectura por voz integrada (**Piper Neural ES/EN** + **Windows SAPI5**). |
+| **Durian: Gestor del Stream** | Centro de realización nativo con eventos `libobs`, tally ON AIR, telemetría (FPS, bitrate, dropped, viewers), control de audio rápido, escenas y edición de título + autocompletado de juegos/categorías de Twitch y YouTube. |
+| **Durian: Chat Multistream** | Chat unificado Twitch + YouTube en Qt 6 (`QListView` Model/View) con filtros, buscador, resaltado de Super Chats/menciones, moderación rápida en menú contextual y barra de envío. |
+| **Durian: Comandos** | Gestor nativo de comandos personalizados (`!`) para Twitch y YouTube con variables dinámicas (`{user}`, `{game}`, `{uptime}`, `{viewers}`, `{count}`, `{random}`), alias, cooldowns, filtro Solo Mods e importación/exportación JSON. |
+| **Durian: Acciones Rápidas** | Consola táctil estilo Stream Deck (`QPainter` con bancos *Todos / Directo / Chat / Escenas*), iconos vectoriales `Qt6::Svg`, grabación, Replay Buffer y moderación rápida. |
+| **Durian: Feed de Actividad (TW + YT)** | Feed unificado en tiempo real (`QAbstractListModel` + proxy) con filtros por plataforma/evento y simulador integrado. |
+| **Durian: Multistream RTMP** | Emisión simultánea a múltiples destinos (YouTube, Twitch, Kick, RTMP personalizado) **compartiendo el mismo encoder GPU** (`obs_encoder_t`, 0% carga extra de GPU) y claves RTMP cifradas con DPAPI. |
+| **Durian: Estadísticas** | Panel visual nativo con tarjetas de tendencia, gráficos Donut y curva de audiencia con animaciones suaves y tooltips interactivos (`QPainter` + `QPropertyAnimation`). |
+| **Durian: Game Overlays (+130)** | Galería visual nativa con mini-previews (`QPainter`), filtros por pack/tipo/orientación e inyección de `browser_source` en **1 clic** (`1920×1080` / `1080×1920`) directamente en la escena activa de `libobs`. |
+| **Durian: Sorteos & Predicciones** | Sorteos por palabra clave (`!sorteo`) con selector aleatorio y predicciones binarias (`!1` / `!2`) con barra porcentual en vivo sobre el stream SSE compartido. |
+| **Durian: Vibe Daemons (`VibeFrameTap`)** | Captura de baja latencia (`160×90 @ 2 FPS`) directa sobre `obs_get_video()` con medidor nativo en tiempo real de luminancia y delta de movimiento. |
+| **Durian: Configuración & Tutorial Interactivo** | Asistente interactivo de primer arranque (Twitch Device Code, YouTube OAuth/API Key, inyección del Overlay de Durian en 1 clic, mapa de paneles y donaciones), importador de OBS, diagnóstico del motor local y actualizaciones en GitHub Releases. |
 
 ### Tema Oficial
 - **Durian Obsidian** ([`Yami_DurianObsidian.ovt`](frontend/data/themes/Yami_DurianObsidian.ovt)): tema oscuro nativo Qt 6 diseñado para máxima legibilidad en sesiones largas de streaming.

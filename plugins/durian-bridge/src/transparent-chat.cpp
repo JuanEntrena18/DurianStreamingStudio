@@ -5,7 +5,8 @@
 ******************************************************************************/
 
 #include "transparent-chat.hpp"
-#include "engine-manager.hpp"
+#include "durian-api-client.hpp"
+#include "tts-engine.hpp"
 
 #include <obs.h>
 
@@ -16,15 +17,15 @@
 #include <QFont>
 #include <QFontMetrics>
 #include <QHBoxLayout>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMouseEvent>
-#include <QNetworkRequest>
+#include <QNetworkReply>
 #include <QPainter>
 #include <QPainterPath>
 #include <QScreen>
 #include <QStandardPaths>
-#include <QUrl>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -88,6 +89,20 @@ void ChatCanvasWidget::setEditChromeVisible(bool visible)
 {
 	m_editChromeVisible = visible;
 	update();
+}
+
+bool ChatCanvasWidget::hasActiveFade(qint64 nowMs) const
+{
+	if (m_fadeSeconds <= 0 || m_items.isEmpty()) {
+		return false;
+	}
+	const qint64 fadeTotalMs = static_cast<qint64>(m_fadeSeconds) * 1000;
+	for (const OverlayChatItem &it : m_items) {
+		if ((nowMs - it.timestampMs) <= fadeTotalMs + 250) {
+			return true;
+		}
+	}
+	return false;
 }
 
 double ChatCanvasWidget::computeItemAlpha(const OverlayChatItem &item, qint64 nowMs) const
@@ -306,9 +321,9 @@ void ChatCanvasWidget::paintEvent(QPaintEvent *)
 // TransparentChatWindow — Frameless Native Qt 6 + Win32 Click-Through Overlay
 // ─────────────────────────────────────────────────────────────────────────────
 
-TransparentChatWindow::TransparentChatWindow(EngineManager *engine, QWidget *parent)
+TransparentChatWindow::TransparentChatWindow(DurianApiClient *api, QWidget *parent)
 	: QWidget(parent),
-	  m_engine(engine)
+	  m_api(api)
 {
 	setWindowTitle("Durian · Chat Transparente");
 	setWindowFlags(Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::Tool);
@@ -324,14 +339,14 @@ TransparentChatWindow::TransparentChatWindow(EngineManager *engine, QWidget *par
 	m_toolbar = new QWidget(this);
 	m_toolbar->setFixedHeight(34);
 	m_toolbar->setStyleSheet(
-		"QWidget#durianBar { background: rgba(11, 10, 24, 232); border: 1px solid rgba(139, 92, 246, 130); "
-		"border-top-left-radius: 9px; border-top-right-radius: 9px; }"
-		"QComboBox { background: rgba(25, 22, 46, 220); color: #f1f5f9; border: 1px solid rgba(255,255,255,35); "
+		"QWidget#durianBar { background: rgba(17, 18, 22, 236); border: 1px solid rgba(212, 167, 44, 140); "
+		"border-top-left-radius: 6px; border-top-right-radius: 6px; }"
+		"QComboBox { background: #181A20; color: #ECEEF2; border: 1px solid #2A2E3A; "
 		"border-radius: 4px; padding: 1px 5px; font-size: 10px; font-weight: 600; }"
-		"QComboBox QAbstractItemView { background: #141226; color: #f1f5f9; selection-background-color: #7c3aed; }"
-		"QPushButton { background: rgba(255,255,255,14); color: #e2e8f0; border: 1px solid rgba(255,255,255,32); "
-		"border-radius: 4px; font-size: 10px; font-weight: 700; padding: 2px 6px; }"
-		"QPushButton:hover { background: rgba(124, 58, 237, 120); border-color: #a78bfa; }");
+		"QComboBox QAbstractItemView { background: #181A20; color: #ECEEF2; selection-background-color: #D4A72C; selection-color: #111216; }"
+		"QPushButton { background: #181A20; color: #ECEEF2; border: 1px solid #2A2E3A; "
+		"border-radius: 4px; font-size: 10px; font-weight: 600; padding: 2px 6px; }"
+		"QPushButton:hover { background: #20232B; border-color: #D4A72C; }");
 	m_toolbar->setObjectName("durianBar");
 
 	auto *barLayout = new QHBoxLayout(m_toolbar);
@@ -343,7 +358,7 @@ TransparentChatWindow::TransparentChatWindow(EngineManager *engine, QWidget *par
 	m_styleCombo->addItem("Tarjetas Cristal", static_cast<int>(ChatVisualStyle::GlassCards));
 	m_styleCombo->addItem("Compacto", static_cast<int>(ChatVisualStyle::Compact));
 	m_styleCombo->setToolTip("Estilo visual del chat");
-	connect(m_styleCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
+	connect(m_styleCombo, &QComboBox::currentIndexChanged, this, [this](int idx) {
 		m_style = static_cast<ChatVisualStyle>(m_styleCombo->itemData(idx).toInt());
 		m_canvas->setVisualStyle(m_style);
 		saveSettings();
@@ -355,7 +370,7 @@ TransparentChatWindow::TransparentChatWindow(EngineManager *engine, QWidget *par
 		m_fontCombo->addItem(QString("%1px").arg(sz), sz);
 	}
 	m_fontCombo->setToolTip("Tamaño de texto");
-	connect(m_fontCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
+	connect(m_fontCombo, &QComboBox::currentIndexChanged, this, [this](int idx) {
 		m_fontSizePx = m_fontCombo->itemData(idx).toInt();
 		m_canvas->setFontSizePx(m_fontSizePx);
 		saveSettings();
@@ -368,9 +383,14 @@ TransparentChatWindow::TransparentChatWindow(EngineManager *engine, QWidget *par
 	m_fadeCombo->addItem("60s", 60);
 	m_fadeCombo->addItem("Fijo", 0);
 	m_fadeCombo->setToolTip("Auto-ocultar mensajes tras inactividad");
-	connect(m_fadeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
+	connect(m_fadeCombo, &QComboBox::currentIndexChanged, this, [this](int idx) {
 		m_fadeSeconds = m_fadeCombo->itemData(idx).toInt();
 		m_canvas->setFadeSeconds(m_fadeSeconds);
+		if (m_fadeSeconds > 0 && isVisible() && m_canvas->hasActiveFade(QDateTime::currentMSecsSinceEpoch())) {
+			m_animTimer->start();
+		} else if (m_fadeSeconds <= 0) {
+			m_animTimer->stop();
+		}
 		saveSettings();
 	});
 	barLayout->addWidget(m_fadeCombo);
@@ -387,6 +407,8 @@ TransparentChatWindow::TransparentChatWindow(EngineManager *engine, QWidget *par
 	});
 	barLayout->addWidget(m_opacitySlider);
 
+	m_tts = new DurianTtsEngine(m_api, this);
+
 	m_eventsBtn = new QPushButton("🔔", m_toolbar);
 	m_eventsBtn->setCheckable(true);
 	m_eventsBtn->setChecked(true);
@@ -394,10 +416,32 @@ TransparentChatWindow::TransparentChatWindow(EngineManager *engine, QWidget *par
 	m_eventsBtn->setToolTip("Mostrar eventos (Follows, Subs, Raids, Super Chats)");
 	connect(m_eventsBtn, &QPushButton::toggled, this, [this](bool on) {
 		m_showEvents = on;
-		m_eventsBtn->setStyleSheet(on ? "background: rgba(124,58,237,110); border-color: #a78bfa;" : "");
+		m_eventsBtn->setStyleSheet(on ? "background: rgba(212,167,44,65); border-color: #D4A72C; color: #F7E19C;" : "");
 		saveSettings();
 	});
 	barLayout->addWidget(m_eventsBtn);
+
+	m_ttsBtn = new QPushButton("TTS", m_toolbar);
+	m_ttsBtn->setCheckable(true);
+	m_ttsBtn->setFixedHeight(22);
+	m_ttsBtn->setToolTip("Activar / desactivar lectura por voz (TTS) del chat");
+	connect(m_ttsBtn, &QPushButton::toggled, this, [this](bool on) {
+		m_ttsEnabled = on;
+		m_tts->setEnabled(on);
+		m_ttsBtn->setStyleSheet(on ? "background: #D4A72C; border-color: #E2B944; color: #111216; font-weight: 800;" : "");
+		saveSettings();
+	});
+	barLayout->addWidget(m_ttsBtn);
+
+	m_ttsCfgBtn = new QPushButton("⚙", m_toolbar);
+	m_ttsCfgBtn->setCheckable(true);
+	m_ttsCfgBtn->setFixedSize(22, 22);
+	m_ttsCfgBtn->setToolTip("Opciones de voz TTS (Piper Neural, volumen, velocidad, filtros)");
+	connect(m_ttsCfgBtn, &QPushButton::toggled, this, [this](bool on) {
+		m_ttsPanelOpen = on;
+		updateEditChrome();
+	});
+	barLayout->addWidget(m_ttsCfgBtn);
 
 	auto *testBtn = new QPushButton("+", m_toolbar);
 	testBtn->setFixedSize(22, 22);
@@ -408,18 +452,120 @@ TransparentChatWindow::TransparentChatWindow(EngineManager *engine, QWidget *par
 	auto *lockBtn = new QPushButton("🔒", m_toolbar);
 	lockBtn->setFixedSize(24, 22);
 	lockBtn->setToolTip("Entrar en Modo Juego Click-Through (Ctrl+Shift+T para volver)");
-	lockBtn->setStyleSheet("background: rgba(16,185,129,65); color: #6ee7b7; border-color: rgba(16,185,129,140);");
+	lockBtn->setStyleSheet("background: rgba(46,182,125,55); color: #C8F5E1; border-color: #2EB67D;");
 	connect(lockBtn, &QPushButton::clicked, this, &TransparentChatWindow::toggleClickThrough);
 	barLayout->addWidget(lockBtn);
 
 	auto *closeBtn = new QPushButton("✕", m_toolbar);
 	closeBtn->setFixedSize(22, 22);
 	closeBtn->setToolTip("Cerrar chat transparente");
-	closeBtn->setStyleSheet("background: rgba(239,68,68,65); color: #fca5a5; border-color: rgba(239,68,68,140);");
+	closeBtn->setStyleSheet("background: rgba(229,72,77,55); color: #FFD8D9; border-color: #E5484D;");
 	connect(closeBtn, &QPushButton::clicked, this, &TransparentChatWindow::closeChat);
 	barLayout->addWidget(closeBtn);
 
 	rootLayout->addWidget(m_toolbar);
+
+	// Collapsible TTS options strip (auto-hides in Game Mode / Click-Through!)
+	m_ttsPanel = new QWidget(this);
+	m_ttsPanel->setObjectName("durianTtsBar");
+	m_ttsPanel->setStyleSheet(
+		"QWidget#durianTtsBar { background: rgba(24, 26, 32, 240); border-left: 1px solid #262933; "
+		"  border-right: 1px solid #262933; border-bottom: 1px solid #D4A72C; }"
+		"QComboBox { background: #111216; color: #ECEEF2; border: 1px solid #2A2E3A; border-radius: 4px; "
+		"  padding: 2px 5px; font-size: 10px; font-weight: 600; }"
+		"QComboBox QAbstractItemView { background: #181A20; color: #ECEEF2; selection-background-color: #D4A72C; selection-color: #111216; }"
+		"QCheckBox { color: #C5C9D3; font-size: 10px; spacing: 4px; }"
+		"QLabel { color: #8E94A3; font-size: 10px; font-weight: 600; }"
+		"QPushButton { background: #111216; color: #ECEEF2; border: 1px solid #2A2E3A; border-radius: 4px; "
+		"  font-size: 10px; font-weight: 600; padding: 2px 7px; }"
+		"QPushButton:hover { border-color: #D4A72C; }");
+	auto *ttsLay = new QVBoxLayout(m_ttsPanel);
+	ttsLay->setContentsMargins(8, 6, 8, 6);
+	ttsLay->setSpacing(5);
+
+	auto *ttsRow1 = new QHBoxLayout();
+	ttsRow1->setSpacing(5);
+	m_ttsVoiceCombo = new QComboBox(m_ttsPanel);
+	m_ttsVoiceCombo->addItem("Piper Neural (ES)", static_cast<int>(TtsVoiceMode::PiperEs));
+	m_ttsVoiceCombo->addItem("Piper Neural (EN)", static_cast<int>(TtsVoiceMode::PiperEn));
+	m_ttsVoiceCombo->addItem("Sistema (Windows)", static_cast<int>(TtsVoiceMode::SystemVoice));
+	connect(m_ttsVoiceCombo, &QComboBox::currentIndexChanged, this, [this](int idx) {
+		m_ttsVoiceMode = m_ttsVoiceCombo->itemData(idx).toInt();
+		m_tts->setVoiceMode(static_cast<TtsVoiceMode>(m_ttsVoiceMode));
+		saveSettings();
+	});
+	ttsRow1->addWidget(m_ttsVoiceCombo, 1);
+
+	m_ttsRateCombo = new QComboBox(m_ttsPanel);
+	m_ttsRateCombo->addItem("0.85x", 0.85);
+	m_ttsRateCombo->addItem("1.0x", 1.0);
+	m_ttsRateCombo->addItem("1.15x", 1.15);
+	m_ttsRateCombo->addItem("1.3x", 1.3);
+	m_ttsRateCombo->addItem("1.5x", 1.5);
+	connect(m_ttsRateCombo, &QComboBox::currentIndexChanged, this, [this](int idx) {
+		m_ttsRate = m_ttsRateCombo->itemData(idx).toDouble();
+		m_tts->setRate(m_ttsRate);
+		saveSettings();
+	});
+	ttsRow1->addWidget(m_ttsRateCombo);
+
+	auto *volLbl = new QLabel("Vol", m_ttsPanel);
+	ttsRow1->addWidget(volLbl);
+	m_ttsVolSlider = new QSlider(Qt::Horizontal, m_ttsPanel);
+	m_ttsVolSlider->setRange(0, 100);
+	m_ttsVolSlider->setValue(m_ttsVolume);
+	m_ttsVolSlider->setFixedWidth(56);
+	connect(m_ttsVolSlider, &QSlider::valueChanged, this, [this](int v) {
+		m_ttsVolume = v;
+		m_tts->setVolumePercent(v);
+		saveSettings();
+	});
+	ttsRow1->addWidget(m_ttsVolSlider);
+	ttsLay->addLayout(ttsRow1);
+
+	auto *ttsRow2 = new QHBoxLayout();
+	ttsRow2->setSpacing(6);
+	m_ttsAuthorChk = new QCheckBox("Leer nombre", m_ttsPanel);
+	m_ttsAuthorChk->setChecked(true);
+	connect(m_ttsAuthorChk, &QCheckBox::toggled, this, [this](bool on) {
+		m_ttsReadAuthor = on;
+		m_tts->setReadAuthor(on);
+		saveSettings();
+	});
+	ttsRow2->addWidget(m_ttsAuthorChk);
+
+	m_ttsEventsChk = new QCheckBox("Eventos", m_ttsPanel);
+	m_ttsEventsChk->setChecked(true);
+	connect(m_ttsEventsChk, &QCheckBox::toggled, this, [this](bool on) {
+		m_ttsReadEvents = on;
+		m_tts->setReadEvents(on);
+		saveSettings();
+	});
+	ttsRow2->addWidget(m_ttsEventsChk);
+
+	m_ttsIgnoreCmdChk = new QCheckBox("Sin !cmd", m_ttsPanel);
+	m_ttsIgnoreCmdChk->setChecked(true);
+	connect(m_ttsIgnoreCmdChk, &QCheckBox::toggled, this, [this](bool on) {
+		m_ttsIgnoreCommands = on;
+		m_tts->setIgnoreCommands(on);
+		saveSettings();
+	});
+	ttsRow2->addWidget(m_ttsIgnoreCmdChk);
+	ttsRow2->addStretch(1);
+
+	auto *ttsTestBtn = new QPushButton("Probar", m_ttsPanel);
+	connect(ttsTestBtn, &QPushButton::clicked, this, [this]() {
+		m_tts->speakDirect("Hola, la lectura por voz de Durian Streaming Studio está activa.");
+	});
+	ttsRow2->addWidget(ttsTestBtn);
+
+	auto *ttsStopBtn = new QPushButton("Silenciar", m_ttsPanel);
+	connect(ttsStopBtn, &QPushButton::clicked, this, [this]() { m_tts->stopAndClear(); });
+	ttsRow2->addWidget(ttsStopBtn);
+	ttsLay->addLayout(ttsRow2);
+
+	m_ttsPanel->hide();
+	rootLayout->addWidget(m_ttsPanel);
 
 	// Per-pixel alpha canvas
 	m_canvas = new ChatCanvasWidget(this);
@@ -434,15 +580,21 @@ TransparentChatWindow::TransparentChatWindow(EngineManager *engine, QWidget *par
 	gripRow->addWidget(m_sizeGrip);
 	rootLayout->addLayout(gripRow);
 
-	// Networking (SSE) + Fade animation timer
-	m_net = new QNetworkAccessManager(this);
-	m_reconnectTimer = new QTimer(this);
-	m_reconnectTimer->setSingleShot(true);
-	connect(m_reconnectTimer, &QTimer::timeout, this, &TransparentChatWindow::connectSseStream);
+	// Shared SSE subscription + Fade animation timer
+	if (m_api) {
+		connect(m_api, &DurianApiClient::sseEventReceived, this, &TransparentChatWindow::handleSseEvent);
+	}
 
 	m_animTimer = new QTimer(this);
 	m_animTimer->setInterval(120);
-	connect(m_animTimer, &QTimer::timeout, m_canvas, QOverload<>::of(&QWidget::update));
+	connect(m_animTimer, &QTimer::timeout, this, [this]() {
+		if (!m_canvas->hasActiveFade(QDateTime::currentMSecsSinceEpoch())) {
+			m_animTimer->stop();
+			m_canvas->update();
+			return;
+		}
+		m_canvas->update();
+	});
 
 	if (QScreen *screen = QApplication::primaryScreen()) {
 		const QRect geo = screen->availableGeometry();
@@ -460,7 +612,6 @@ TransparentChatWindow::~TransparentChatWindow()
 {
 	unregisterGlobalHotkey();
 	qApp->removeNativeEventFilter(this);
-	disconnectSseStream();
 }
 
 QString TransparentChatWindow::configFilePath() const
@@ -492,6 +643,13 @@ void TransparentChatWindow::loadSettings()
 			m_cardOpacity = std::clamp(o.value("cardOpacity").toInt(68), 0, 95);
 			m_fadeSeconds = std::max(0, o.value("fadeSeconds").toInt(30));
 			m_showEvents = o.value("showEvents").toBool(true);
+			m_ttsEnabled = o.value("ttsEnabled").toBool(false);
+			m_ttsVoiceMode = std::clamp(o.value("ttsVoiceMode").toInt(0), 0, 2);
+			m_ttsVolume = std::clamp(o.value("ttsVolume").toInt(85), 0, 100);
+			m_ttsRate = std::clamp(o.value("ttsRate").toDouble(1.0), 0.75, 1.75);
+			m_ttsReadAuthor = o.value("ttsReadAuthor").toBool(true);
+			m_ttsReadEvents = o.value("ttsReadEvents").toBool(true);
+			m_ttsIgnoreCommands = o.value("ttsIgnoreCommands").toBool(true);
 		}
 	}
 
@@ -503,6 +661,24 @@ void TransparentChatWindow::loadSettings()
 	if (fadeIdx >= 0) m_fadeCombo->setCurrentIndex(fadeIdx);
 	m_opacitySlider->setValue(m_cardOpacity);
 	m_eventsBtn->setChecked(m_showEvents);
+
+	m_ttsBtn->setChecked(m_ttsEnabled);
+	const int vIdx = m_ttsVoiceCombo->findData(m_ttsVoiceMode);
+	if (vIdx >= 0) m_ttsVoiceCombo->setCurrentIndex(vIdx);
+	const int rIdx = m_ttsRateCombo->findData(m_ttsRate);
+	m_ttsRateCombo->setCurrentIndex(rIdx >= 0 ? rIdx : 1);
+	m_ttsVolSlider->setValue(m_ttsVolume);
+	m_ttsAuthorChk->setChecked(m_ttsReadAuthor);
+	m_ttsEventsChk->setChecked(m_ttsReadEvents);
+	m_ttsIgnoreCmdChk->setChecked(m_ttsIgnoreCommands);
+
+	m_tts->setEnabled(m_ttsEnabled);
+	m_tts->setVoiceMode(static_cast<TtsVoiceMode>(m_ttsVoiceMode));
+	m_tts->setVolumePercent(m_ttsVolume);
+	m_tts->setRate(m_ttsRate);
+	m_tts->setReadAuthor(m_ttsReadAuthor);
+	m_tts->setReadEvents(m_ttsReadEvents);
+	m_tts->setIgnoreCommands(m_ttsIgnoreCommands);
 
 	m_canvas->setVisualStyle(m_style);
 	m_canvas->setFontSizePx(m_fontSizePx);
@@ -526,6 +702,13 @@ void TransparentChatWindow::saveSettings() const
 	o["cardOpacity"] = m_cardOpacity;
 	o["fadeSeconds"] = m_fadeSeconds;
 	o["showEvents"] = m_showEvents;
+	o["ttsEnabled"] = m_ttsEnabled;
+	o["ttsVoiceMode"] = m_ttsVoiceMode;
+	o["ttsVolume"] = m_ttsVolume;
+	o["ttsRate"] = m_ttsRate;
+	o["ttsReadAuthor"] = m_ttsReadAuthor;
+	o["ttsReadEvents"] = m_ttsReadEvents;
+	o["ttsIgnoreCommands"] = m_ttsIgnoreCommands;
 
 	QFile f(configFilePath());
 	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
@@ -533,80 +716,32 @@ void TransparentChatWindow::saveSettings() const
 	}
 }
 
-void TransparentChatWindow::connectSseStream()
+void TransparentChatWindow::handleSseEvent(const QString &ev, const QJsonObject &p)
 {
-	disconnectSseStream();
-	const QString base = m_engine ? m_engine->baseUrl() : QStringLiteral("http://127.0.0.1:3000");
-	QNetworkRequest req(QUrl(QStringLiteral("%1/chat/stream").arg(base)));
-	req.setRawHeader("Accept", "text/event-stream");
-	if (m_engine && !m_engine->localApiToken().isEmpty()) {
-		req.setRawHeader("x-local-token", m_engine->localApiToken().toUtf8());
-	}
-
-	m_sseReply = m_net->get(req);
-	connect(m_sseReply, &QNetworkReply::readyRead, this, &TransparentChatWindow::handleSseChunk);
-	connect(m_sseReply, &QNetworkReply::finished, this, [this]() {
-		if (m_sseReply) {
-			m_sseReply->deleteLater();
-			m_sseReply = nullptr;
+	auto detectPlatform = [](const QJsonObject &payload, const QJsonObject &userObj) -> QString {
+		const QString plat = payload.value("platform").toString().trimmed();
+		if (plat.compare("youtube", Qt::CaseInsensitive) == 0) {
+			return QStringLiteral("youtube");
 		}
-		if (isVisible()) {
-			m_reconnectTimer->start(2500);
+		for (const QJsonValue &b : userObj.value("badges").toArray()) {
+			if (b.toString().compare("youtube", Qt::CaseInsensitive) == 0) {
+				return QStringLiteral("youtube");
+			}
 		}
-	});
-}
-
-void TransparentChatWindow::disconnectSseStream()
-{
-	m_reconnectTimer->stop();
-	if (m_sseReply) {
-		m_sseReply->disconnect(this);
-		m_sseReply->abort();
-		m_sseReply->deleteLater();
-		m_sseReply = nullptr;
-	}
-	m_sseBuffer.clear();
-}
-
-void TransparentChatWindow::handleSseChunk()
-{
-	if (!m_sseReply) {
-		return;
-	}
-	m_sseBuffer.append(m_sseReply->readAll());
-
-	int nlIdx = -1;
-	while ((nlIdx = m_sseBuffer.indexOf('\n')) >= 0) {
-		QByteArray line = m_sseBuffer.left(nlIdx).trimmed();
-		m_sseBuffer.remove(0, nlIdx + 1);
-		if (line.startsWith("data:")) {
-			handleSseEventJson(line.mid(5).trimmed());
-		}
-	}
-}
-
-void TransparentChatWindow::handleSseEventJson(const QByteArray &jsonBytes)
-{
-	const QJsonDocument doc = QJsonDocument::fromJson(jsonBytes);
-	if (!doc.isObject()) {
-		return;
-	}
-	const QJsonObject root = doc.object();
-	const QString ev = root.value("event").toString();
-	const QJsonObject p = root.value("payload").toObject();
+		return QStringLiteral("twitch");
+	};
 
 	if (ev == "chat:message") {
-		if (p.value("isHistory").toBool(false)) {
-			return;
-		}
 		const QJsonObject userObj = p.value("user").toObject();
 		const QJsonObject scObj = p.value("superChat").toObject();
 
 		OverlayChatItem item;
-		item.platform = p.value("platform").toString() == "youtube" ? "youtube" : "twitch";
-		item.author = userObj.value("displayName").toString("Viewer");
+		item.platform = detectPlatform(p, userObj);
+		item.author = userObj.value("displayName").toString(userObj.value("username").toString("Viewer"));
 		const QString hexCol = userObj.value("color").toString();
-		item.authorColor = QColor::isValidColorName(hexCol) ? QColor(hexCol) : QColor("#c4b5fd");
+		item.authorColor = QColor::isValidColorName(hexCol)
+					   ? QColor(hexCol)
+					   : (item.platform == "youtube" ? QColor("#fda4af") : QColor("#c4b5fd"));
 		item.text = p.value("text").toString();
 		item.timestampMs = QDateTime::currentMSecsSinceEpoch();
 
@@ -618,6 +753,13 @@ void TransparentChatWindow::handleSseEventJson(const QByteArray &jsonBytes)
 		}
 		if (!item.text.isEmpty()) {
 			m_canvas->addItem(item);
+			if (isVisible() && m_fadeSeconds > 0 && !m_animTimer->isActive()) {
+				m_animTimer->start();
+			}
+			// Speak live Twitch & YouTube messages (skip initial history batch to avoid flood)
+			if (m_tts && !p.value("isHistory").toBool(false)) {
+				m_tts->enqueueChatMessage(item.author, item.text, false);
+			}
 		}
 		return;
 	}
@@ -629,7 +771,9 @@ void TransparentChatWindow::handleSseEventJson(const QByteArray &jsonBytes)
 	OverlayChatItem item;
 	item.isEvent = true;
 	item.timestampMs = QDateTime::currentMSecsSinceEpoch();
-	item.platform = p.value("platform").toString() == "youtube" ? "youtube" : "twitch";
+	item.platform = p.value("platform").toString().compare("youtube", Qt::CaseInsensitive) == 0
+				? QStringLiteral("youtube")
+				: QStringLiteral("twitch");
 
 	if (ev == "channel:follow") {
 		item.author = p.value("userDisplayName").toString("Nuevo seguidor");
@@ -667,6 +811,12 @@ void TransparentChatWindow::handleSseEventJson(const QByteArray &jsonBytes)
 	}
 
 	m_canvas->addItem(item);
+	if (isVisible() && m_fadeSeconds > 0 && !m_animTimer->isActive()) {
+		m_animTimer->start();
+	}
+	if (m_tts) {
+		m_tts->enqueueChatMessage(item.author, item.text, true);
+	}
 }
 
 void TransparentChatWindow::addSampleMessage()
@@ -687,22 +837,34 @@ void TransparentChatWindow::addSampleMessage()
 	item.timestampMs = QDateTime::currentMSecsSinceEpoch();
 	++m_demoIdx;
 	m_canvas->addItem(item);
+	if (isVisible() && m_fadeSeconds > 0 && !m_animTimer->isActive()) {
+		m_animTimer->start();
+	}
+	if (m_tts) {
+		m_tts->enqueueChatMessage(item.author, item.text, true);
+	}
 }
 
 void TransparentChatWindow::openChat()
 {
 	show();
 	raise();
-	connectSseStream();
-	m_animTimer->start();
+	if (m_fadeSeconds > 0 && m_canvas->hasActiveFade(QDateTime::currentMSecsSinceEpoch())) {
+		m_animTimer->start();
+	}
 	updateEditChrome();
+
+	// Trigger immediate YouTube active broadcast/chat discovery so messages appear without waiting 60s
+	if (m_api && m_api->isEngineReady()) {
+		QNetworkReply *r = m_api->postJson(QStringLiteral("/youtube/broadcast/detect"), QJsonObject{});
+		connect(r, &QNetworkReply::finished, r, &QObject::deleteLater);
+	}
 }
 
 void TransparentChatWindow::closeChat()
 {
 	setClickThrough(false);
 	m_animTimer->stop();
-	disconnectSseStream();
 	saveSettings();
 	hide();
 }
@@ -743,6 +905,9 @@ void TransparentChatWindow::updateEditChrome()
 {
 	const bool editMode = !m_clickThrough;
 	m_toolbar->setVisible(editMode);
+	if (m_ttsPanel) {
+		m_ttsPanel->setVisible(editMode && m_ttsPanelOpen);
+	}
 	m_sizeGrip->setVisible(editMode);
 	m_canvas->setEditChromeVisible(editMode);
 	update();

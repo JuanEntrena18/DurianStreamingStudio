@@ -4,6 +4,7 @@
     License: GPL-2.0-or-later
 ******************************************************************************/
 
+#include "durian-api-client.hpp"
 #include "durian-config.hpp"
 #include "dock-manager.hpp"
 #include "engine-manager.hpp"
@@ -22,6 +23,7 @@ OBS_MODULE_USE_DEFAULT_LOCALE("durian-bridge", "en-US")
 namespace {
 
 std::unique_ptr<durian::EngineManager> g_engine;
+std::unique_ptr<durian::DurianApiClient> g_apiClient;
 std::unique_ptr<durian::MultistreamManager> g_multistream;
 std::unique_ptr<durian::VibeFrameTap> g_vibeTap;
 std::unique_ptr<durian::DockManager> g_docks;
@@ -57,6 +59,9 @@ void on_frontend_event(enum obs_frontend_event event, void *)
 		if (g_docks) {
 			g_docks->shutdownDocks();
 		}
+		if (g_apiClient) {
+			g_apiClient->stopSse();
+		}
 		if (g_injector) {
 			g_injector->stop();
 		}
@@ -78,9 +83,11 @@ bool obs_module_load(void)
 	blog(LOG_INFO, "[durian-bridge] Loading %s v%s (%s)", durian::kProductName, durian::kVersion, durian::kEdition);
 
 	g_engine = std::make_unique<durian::EngineManager>();
+	g_apiClient = std::make_unique<durian::DurianApiClient>(g_engine.get());
 	g_multistream = std::make_unique<durian::MultistreamManager>();
 	g_vibeTap = std::make_unique<durian::VibeFrameTap>();
-	g_docks = std::make_unique<durian::DockManager>(g_engine.get(), g_multistream.get());
+	g_docks = std::make_unique<durian::DockManager>(g_engine.get(), g_apiClient.get(), g_multistream.get(),
+							g_vibeTap.get());
 	g_injector =
 		std::make_unique<durian::SceneInjector>(g_engine.get(), g_multistream.get(), g_vibeTap.get(), g_docks.get());
 
@@ -105,6 +112,10 @@ void obs_module_unload(void)
 	if (g_injector) {
 		g_injector->stop();
 		g_injector.reset();
+	}
+	if (g_apiClient) {
+		g_apiClient->stopSse();
+		g_apiClient.reset();
 	}
 	if (g_engine) {
 		g_engine->stop();

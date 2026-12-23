@@ -9,7 +9,8 @@
 
 #include <QColor>
 #include <QLabel>
-#include <QNetworkAccessManager>
+#include <QMouseEvent>
+#include <QPropertyAnimation>
 #include <QPushButton>
 #include <QString>
 #include <QTimer>
@@ -18,7 +19,7 @@
 
 namespace durian {
 
-class EngineManager;
+class DurianApiClient;
 
 struct DonutSlice {
 	QString label;
@@ -28,18 +29,28 @@ struct DonutSlice {
 
 class DonutChartWidget : public QWidget {
 	Q_OBJECT
+	Q_PROPERTY(qreal animProgress READ animProgress WRITE setAnimProgress)
 public:
 	explicit DonutChartWidget(const QString &title, QWidget *parent = nullptr);
 	void setData(const QString &centerTop, const QString &centerSub, const QVector<DonutSlice> &slices);
 
+	qreal animProgress() const { return m_animProgress; }
+	void setAnimProgress(qreal v);
+
 protected:
 	void paintEvent(QPaintEvent *event) override;
+	void mouseMoveEvent(QMouseEvent *event) override;
+	void leaveEvent(QEvent *event) override;
 
 private:
 	QString m_title;
 	QString m_centerTop = "0";
 	QString m_centerSub;
 	QVector<DonutSlice> m_slices;
+	qreal m_animProgress = 1.0;
+	int m_hoverSlice = -1;
+	QRectF m_lastRingRect;
+	QPropertyAnimation *m_anim = nullptr;
 };
 
 struct CurvePoint {
@@ -50,16 +61,26 @@ struct CurvePoint {
 
 class AudienceCurveWidget : public QWidget {
 	Q_OBJECT
+	Q_PROPERTY(qreal animProgress READ animProgress WRITE setAnimProgress)
 public:
 	explicit AudienceCurveWidget(QWidget *parent = nullptr);
 	void setSeries(const QVector<CurvePoint> &points, double avgValue);
 
+	qreal animProgress() const { return m_animProgress; }
+	void setAnimProgress(qreal v);
+
 protected:
 	void paintEvent(QPaintEvent *event) override;
+	void mouseMoveEvent(QMouseEvent *event) override;
+	void leaveEvent(QEvent *event) override;
 
 private:
 	QVector<CurvePoint> m_points;
+	QVector<QPointF> m_renderedPts;
 	double m_avgValue = 0.0;
+	qreal m_animProgress = 1.0;
+	int m_hoverIdx = -1;
+	QPropertyAnimation *m_anim = nullptr;
 };
 
 class TrendCardWidget : public QWidget {
@@ -86,7 +107,7 @@ class StatsDockWidget : public QWidget {
 	Q_OBJECT
 
 public:
-	explicit StatsDockWidget(EngineManager *engine, QWidget *parent = nullptr);
+	explicit StatsDockWidget(DurianApiClient *api, QWidget *parent = nullptr);
 	~StatsDockWidget() override = default;
 
 private slots:
@@ -95,12 +116,10 @@ private slots:
 private:
 	void fetchOverview();
 
-	EngineManager *m_engine = nullptr;
-	QNetworkAccessManager *m_net = nullptr;
+	DurianApiClient *m_api = nullptr;
 	QTimer *m_refreshTimer = nullptr;
 
 	QString m_period = "30d";
-	QString m_channelLogin;
 	QVector<QPushButton *> m_periodBtns;
 	QLabel *m_statusPill = nullptr;
 

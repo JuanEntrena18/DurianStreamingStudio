@@ -16,6 +16,7 @@
 #include <QRandomGenerator>
 #include <QStandardPaths>
 #include <QTcpServer>
+#include <QTcpSocket>
 
 namespace durian {
 
@@ -29,6 +30,9 @@ EngineManager::EngineManager(QObject *parent) : QObject(parent)
 		SetInformationJobObject(m_jobHandle, JobObjectExtendedLimitInformation, &jeli, sizeof(jeli));
 	}
 #endif
+	m_readyProbeTimer = new QTimer(this);
+	m_readyProbeTimer->setInterval(250);
+	connect(m_readyProbeTimer, &QTimer::timeout, this, &EngineManager::probeEnginePort);
 }
 
 EngineManager::~EngineManager()
@@ -145,6 +149,7 @@ bool EngineManager::start()
 	}
 
 	m_stopping = false;
+	m_ready = false;
 	m_port = findAvailablePort(kDefaultEnginePort);
 	m_localToken = generateLocalToken();
 
@@ -190,11 +195,14 @@ bool EngineManager::start()
 			blog(LOG_WARNING, "[durian-engine] %s", err.constData());
 		}
 	});
-	connect(m_process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
-		[this](int code, QProcess::ExitStatus) {
-			blog(LOG_INFO, "[durian-bridge] Engine process exited with code %d", code);
-			emit engineStopped();
-		});
+	connect(m_process, &QProcess::finished, this, [this](int code, QProcess::ExitStatus) {
+		blog(LOG_INFO, "[durian-bridge] Engine process exited with code %d", code);
+		m_ready = false;
+		if (m_readyProbeTimer) {
+			m_readyProbeTimer->stop();
+		}
+		emit engineStopped();
+	});
 
 	m_process->start(nodeBin, {backendEntry});
 	if (!m_process->waitForStarted(5000)) {
@@ -207,12 +215,61 @@ bool EngineManager::start()
 	attachToWindowsJobObject();
 	blog(LOG_INFO, "[durian-bridge] durian-engine started on http://127.0.0.1:%u (edition=%s)", m_port, kEdition);
 	emit engineStarted(m_port);
+	startReadinessProbe();
 	return true;
+}
+
+void EngineManager::startReadinessProbe()
+{
+	m_probeAttempts = 0;
+	if (m_readyProbeTimer) {
+		m_readyProbeTimer->start();
+	}
+	probeEnginePort();
+}
+
+void EngineManager::probeEnginePort()
+{
+	if (m_ready || m_stopping || !isRunning()) {
+		if (m_readyProbeTimer) {
+			m_readyProbeTimer->stop();
+		}
+		return;
+	}
+
+	constexpr int kMaxProbeAttempts = 60; // 15 seconds max
+	if (++m_probeAttempts > kMaxProbeAttempts) {
+		if (m_readyProbeTimer) {
+			m_readyProbeTimer->stop();
+		}
+		blog(LOG_WARNING, "[durian-bridge] Timed out waiting for durian-engine HTTP port %u.", m_port);
+		return;
+	}
+
+	auto *probe = new QTcpSocket(this);
+	connect(probe, &QTcpSocket::connected, this, [this, probe]() {
+		probe->disconnectFromHost();
+		probe->deleteLater();
+		if (!m_ready && !m_stopping) {
+			m_ready = true;
+			if (m_readyProbeTimer) {
+				m_readyProbeTimer->stop();
+			}
+			blog(LOG_INFO, "[durian-bridge] durian-engine HTTP ready on http://127.0.0.1:%u", m_port);
+			emit engineReady(m_port);
+		}
+	});
+	connect(probe, &QTcpSocket::errorOccurred, probe, &QObject::deleteLater);
+	probe->connectToHost(QHostAddress::LocalHost, m_port);
 }
 
 void EngineManager::stop()
 {
 	m_stopping = true;
+	m_ready = false;
+	if (m_readyProbeTimer) {
+		m_readyProbeTimer->stop();
+	}
 	if (!m_process) {
 		return;
 	}

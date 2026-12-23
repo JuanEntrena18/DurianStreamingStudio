@@ -56,6 +56,7 @@ bool SceneInjector::start(uint16_t port)
 
 void SceneInjector::stop()
 {
+	m_buffers.clear();
 	if (!m_server) {
 		return;
 	}
@@ -64,24 +65,88 @@ void SceneInjector::stop()
 	m_server = nullptr;
 }
 
+bool SceneInjector::isLoopbackOrigin(const QByteArray &origin)
+{
+	const QByteArray lower = origin.trimmed().toLower();
+	return lower == "http://127.0.0.1" || lower.startsWith("http://127.0.0.1:") || lower == "http://localhost" ||
+	       lower.startsWith("http://localhost:") || lower == "http://[::1]" || lower.startsWith("http://[::1]:");
+}
+
 void SceneInjector::handleConnection()
 {
+	constexpr qsizetype kMaxRequestBytes = 1024 * 1024; // 1 MB safety cap
+
 	while (QTcpSocket *socket = m_server->nextPendingConnection()) {
 		connect(socket, &QTcpSocket::readyRead, this, [this, socket]() {
-			const QByteArray raw = socket->readAll();
+			QByteArray &buf = m_buffers[socket];
+			buf.append(socket->readAll());
+
+			if (buf.size() > kMaxRequestBytes) {
+				m_buffers.remove(socket);
+				sendJson(socket, 413, R"({"ok":false,"error":"Payload too large"})");
+				return;
+			}
+
+			const qsizetype headerEnd = buf.indexOf("\r\n\r\n");
+			if (headerEnd < 0) {
+				return; // Wait for complete headers
+			}
+
+			// Parse Content-Length to ensure full body has arrived across TCP chunks
+			qsizetype contentLength = 0;
+			const QList<QByteArray> headerLines = buf.left(headerEnd).split('\n');
+			for (qsizetype i = 1; i < headerLines.size(); ++i) {
+				const QByteArray line = headerLines[i].trimmed();
+				const qsizetype colon = line.indexOf(':');
+				if (colon > 0 &&
+				    line.left(colon).trimmed().compare("content-length", Qt::CaseInsensitive) == 0) {
+					bool ok = false;
+					const qsizetype parsed = line.mid(colon + 1).trimmed().toLongLong(&ok);
+					if (ok && parsed > 0) {
+						contentLength = parsed;
+					}
+					break;
+				}
+			}
+
+			const qsizetype totalNeeded = headerEnd + 4 + contentLength;
+			if (buf.size() < totalNeeded) {
+				return; // Wait for remaining body bytes
+			}
+
+			const QByteArray raw = buf.left(totalNeeded);
+			m_buffers.remove(socket);
 			processHttpRequest(socket, raw);
 		});
-		connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+		connect(socket, &QTcpSocket::disconnected, this, [this, socket]() {
+			m_buffers.remove(socket);
+			socket->deleteLater();
+		});
 	}
 }
 
-void SceneInjector::sendJson(QTcpSocket *socket, int statusCode, const QByteArray &jsonBody)
+void SceneInjector::sendJson(QTcpSocket *socket, int statusCode, const QByteArray &jsonBody,
+			     const QByteArray &allowedOrigin)
 {
-	const char *statusText = statusCode == 200 ? "OK" : statusCode == 204 ? "No Content" : "Bad Request";
+	const char *statusText = "Bad Request";
+	if (statusCode == 200)
+		statusText = "OK";
+	else if (statusCode == 204)
+		statusText = "No Content";
+	else if (statusCode == 401)
+		statusText = "Unauthorized";
+	else if (statusCode == 404)
+		statusText = "Not Found";
+	else if (statusCode == 413)
+		statusText = "Payload Too Large";
+
 	QByteArray resp;
 	resp += "HTTP/1.1 " + QByteArray::number(statusCode) + " " + statusText + "\r\n";
 	resp += "Content-Type: application/json; charset=utf-8\r\n";
-	resp += "Access-Control-Allow-Origin: *\r\n";
+	if (!allowedOrigin.isEmpty()) {
+		resp += "Access-Control-Allow-Origin: " + allowedOrigin + "\r\n";
+		resp += "Vary: Origin\r\n";
+	}
 	resp += "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n";
 	resp += "Access-Control-Allow-Headers: Content-Type, x-local-token\r\n";
 	resp += "Content-Length: " + QByteArray::number(jsonBody.size()) + "\r\n";
@@ -94,7 +159,7 @@ void SceneInjector::sendJson(QTcpSocket *socket, int statusCode, const QByteArra
 
 void SceneInjector::processHttpRequest(QTcpSocket *socket, const QByteArray &raw)
 {
-	const int headerEnd = raw.indexOf("\r\n\r\n");
+	const qsizetype headerEnd = raw.indexOf("\r\n\r\n");
 	const QByteArray headerPart = headerEnd >= 0 ? raw.left(headerEnd) : raw;
 	const QByteArray bodyPart = headerEnd >= 0 ? raw.mid(headerEnd + 4) : QByteArray();
 
@@ -113,28 +178,57 @@ void SceneInjector::processHttpRequest(QTcpSocket *socket, const QByteArray &raw
 	const QByteArray method = reqLine[0];
 	const QByteArray path = reqLine[1];
 
+	// Parse Origin & x-local-token headers (case-insensitive)
+	QByteArray origin;
+	QByteArray providedToken;
+	for (qsizetype i = 1; i < lines.size(); ++i) {
+		const QByteArray line = lines[i].trimmed();
+		const qsizetype colon = line.indexOf(':');
+		if (colon <= 0) continue;
+		const QByteArray key = line.left(colon).trimmed().toLower();
+		const QByteArray val = line.mid(colon + 1).trimmed();
+		if (key == "origin") {
+			origin = val;
+		} else if (key == "x-local-token") {
+			providedToken = val;
+		}
+	}
+
+	const QByteArray allowedOrigin = isLoopbackOrigin(origin) ? origin : QByteArray();
+
 	if (method == "OPTIONS") {
-		sendJson(socket, 204, {});
+		sendJson(socket, 204, {}, allowedOrigin);
 		return;
 	}
 
+	// Authenticate state-changing POST endpoints with the shared local API token
+	if (method == "POST" && m_engine && !m_engine->localApiToken().isEmpty()) {
+		const QByteArray expected = m_engine->localApiToken().toUtf8();
+		if (providedToken != expected) {
+			blog(LOG_WARNING, "[durian-bridge] Rejected unauthorized POST %s (missing/invalid x-local-token)",
+			     path.constData());
+			sendJson(socket, 401, R"({"ok":false,"error":"Unauthorized"})", allowedOrigin);
+			return;
+		}
+	}
+
 	if (method == "GET" && path == "/native/obs/health") {
-		sendJson(socket, 200, buildHealthJson());
+		sendJson(socket, 200, buildHealthJson(), allowedOrigin);
 		return;
 	}
 
 	if (method == "GET" && path == "/native/obs/telemetry") {
-		sendJson(socket, 200, buildTelemetryJson());
+		sendJson(socket, 200, buildTelemetryJson(), allowedOrigin);
 		return;
 	}
 
 	if (method == "POST" && path == "/native/obs/add-browser-source") {
-		sendJson(socket, 200, handleAddBrowserSource(bodyPart));
+		sendJson(socket, 200, handleAddBrowserSource(bodyPart), allowedOrigin);
 		return;
 	}
 
 	if (method == "POST" && path == "/native/obs/switch-scene") {
-		sendJson(socket, 200, handleSwitchScene(bodyPart));
+		sendJson(socket, 200, handleSwitchScene(bodyPart), allowedOrigin);
 		return;
 	}
 
@@ -143,42 +237,42 @@ void SceneInjector::processHttpRequest(QTcpSocket *socket, const QByteArray &raw
 		resp["ok"] = true;
 		resp["streaming"] = obs_frontend_streaming_active();
 		resp["targets"] = m_multistream ? m_multistream->statusJson() : QJsonArray();
-		sendJson(socket, 200, QJsonDocument(resp).toJson(QJsonDocument::Compact));
+		sendJson(socket, 200, QJsonDocument(resp).toJson(QJsonDocument::Compact), allowedOrigin);
 		return;
 	}
 
 	if (method == "POST" && path == "/native/obs/multistream/targets") {
-		sendJson(socket, 200, handleMultistreamTargets(bodyPart));
+		sendJson(socket, 200, handleMultistreamTargets(bodyPart), allowedOrigin);
 		return;
 	}
 
 	if (method == "POST" && path == "/native/obs/multistream/start") {
-		sendJson(socket, 200, handleMultistreamControl(bodyPart, true));
+		sendJson(socket, 200, handleMultistreamControl(bodyPart, true), allowedOrigin);
 		return;
 	}
 
 	if (method == "POST" && path == "/native/obs/multistream/stop") {
-		sendJson(socket, 200, handleMultistreamControl(bodyPart, false));
+		sendJson(socket, 200, handleMultistreamControl(bodyPart, false), allowedOrigin);
 		return;
 	}
 
 	if (method == "POST" && path == "/native/obs/transparent-chat") {
-		sendJson(socket, 200, handleTransparentChat(bodyPart));
+		sendJson(socket, 200, handleTransparentChat(bodyPart), allowedOrigin);
 		return;
 	}
 
 	if (method == "GET" && path == "/native/obs/vibe-tap") {
 		const QJsonObject obj = m_vibeTap ? m_vibeTap->statusJson() : QJsonObject{{"ok", false}};
-		sendJson(socket, 200, QJsonDocument(obj).toJson(QJsonDocument::Compact));
+		sendJson(socket, 200, QJsonDocument(obj).toJson(QJsonDocument::Compact), allowedOrigin);
 		return;
 	}
 
 	if (method == "POST" && path == "/native/obs/vibe-tap") {
-		sendJson(socket, 200, handleVibeTapControl(bodyPart));
+		sendJson(socket, 200, handleVibeTapControl(bodyPart), allowedOrigin);
 		return;
 	}
 
-	sendJson(socket, 404, R"({"ok":false,"error":"Not found"})");
+	sendJson(socket, 404, R"({"ok":false,"error":"Not found"})", allowedOrigin);
 }
 
 QByteArray SceneInjector::buildHealthJson() const
@@ -235,6 +329,52 @@ QByteArray SceneInjector::buildTelemetryJson() const
 	return QJsonDocument(obj).toJson(QJsonDocument::Compact);
 }
 
+bool SceneInjector::injectBrowserSource(const QString &name, const QString &url, int width, int height, int fps,
+					bool rerouteAudio, QString *errorOut)
+{
+	if (url.trimmed().isEmpty()) {
+		if (errorOut) *errorOut = QStringLiteral("Missing overlay URL");
+		return false;
+	}
+
+	obs_source_t *sceneSource = obs_frontend_get_current_scene();
+	if (!sceneSource) {
+		if (errorOut) *errorOut = QStringLiteral("No hay ninguna escena activa en Durian Studio");
+		return false;
+	}
+
+	obs_scene_t *scene = obs_scene_from_source(sceneSource);
+	if (!scene) {
+		obs_source_release(sceneSource);
+		if (errorOut) *errorOut = QStringLiteral("La fuente activa no es una escena");
+		return false;
+	}
+
+	obs_data_t *settings = obs_data_create();
+	obs_data_set_string(settings, "url", url.trimmed().toUtf8().constData());
+	obs_data_set_int(settings, "width", width);
+	obs_data_set_int(settings, "height", height);
+	obs_data_set_bool(settings, "fps_custom", true);
+	obs_data_set_int(settings, "fps", fps);
+	obs_data_set_bool(settings, "reroute_audio", rerouteAudio);
+	obs_data_set_bool(settings, "shutdown", true);
+
+	const QString finalName = name.trimmed().isEmpty() ? QStringLiteral("Durian Overlay") : name.trimmed();
+	obs_source_t *browser = obs_source_create("browser_source", finalName.toUtf8().constData(), settings, nullptr);
+	obs_data_release(settings);
+
+	if (!browser) {
+		obs_source_release(sceneSource);
+		if (errorOut) *errorOut = QStringLiteral("No se pudo crear browser_source");
+		return false;
+	}
+
+	obs_scene_add(scene, browser);
+	obs_source_release(browser);
+	obs_source_release(sceneSource);
+	return true;
+}
+
 QByteArray SceneInjector::handleAddBrowserSource(const QByteArray &body)
 {
 	QJsonParseError err{};
@@ -251,41 +391,13 @@ QByteArray SceneInjector::handleAddBrowserSource(const QByteArray &body)
 	const int fps = req.value("fps").toInt(60);
 	const bool rerouteAudio = req.value("rerouteAudio").toBool(false);
 
-	if (url.isEmpty()) {
-		return R"({"ok":false,"error":"Missing overlay URL"})";
+	QString injectErr;
+	if (!injectBrowserSource(name, url, width, height, fps, rerouteAudio, &injectErr)) {
+		QJsonObject resp;
+		resp["ok"] = false;
+		resp["error"] = injectErr;
+		return QJsonDocument(resp).toJson(QJsonDocument::Compact);
 	}
-
-	obs_source_t *sceneSource = obs_frontend_get_current_scene();
-	if (!sceneSource) {
-		return R"({"ok":false,"error":"No active scene in Durian Studio"})";
-	}
-
-	obs_scene_t *scene = obs_scene_from_source(sceneSource);
-	if (!scene) {
-		obs_source_release(sceneSource);
-		return R"({"ok":false,"error":"Active source is not a scene"})";
-	}
-
-	obs_data_t *settings = obs_data_create();
-	obs_data_set_string(settings, "url", url.toUtf8().constData());
-	obs_data_set_int(settings, "width", width);
-	obs_data_set_int(settings, "height", height);
-	obs_data_set_bool(settings, "fps_custom", true);
-	obs_data_set_int(settings, "fps", fps);
-	obs_data_set_bool(settings, "reroute_audio", rerouteAudio);
-	obs_data_set_bool(settings, "shutdown", true);
-
-	obs_source_t *browser = obs_source_create("browser_source", name.toUtf8().constData(), settings, nullptr);
-	obs_data_release(settings);
-
-	if (!browser) {
-		obs_source_release(sceneSource);
-		return R"({"ok":false,"error":"Failed to create browser_source"})";
-	}
-
-	obs_scene_add(scene, browser);
-	obs_source_release(browser);
-	obs_source_release(sceneSource);
 
 	QJsonObject resp;
 	resp["ok"] = true;

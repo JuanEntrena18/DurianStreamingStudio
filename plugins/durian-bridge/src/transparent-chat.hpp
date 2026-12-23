@@ -7,11 +7,11 @@
 #pragma once
 
 #include <QAbstractNativeEventFilter>
+#include <QCheckBox>
 #include <QColor>
 #include <QComboBox>
+#include <QJsonObject>
 #include <QLabel>
-#include <QNetworkAccessManager>
-#include <QNetworkReply>
 #include <QPoint>
 #include <QPushButton>
 #include <QSizeGrip>
@@ -24,7 +24,8 @@
 
 namespace durian {
 
-class EngineManager;
+class DurianApiClient;
+class DurianTtsEngine;
 
 enum class ChatVisualStyle : int {
 	TextPro = 0,    // Solo Texto Pro (sin cajas, texto con contorno/sombra AAA)
@@ -56,6 +57,7 @@ public:
 	void setCardOpacity(int percent); // 0..95
 	void setFadeSeconds(int seconds); // 0 = never
 	void setEditChromeVisible(bool visible);
+	bool hasActiveFade(qint64 nowMs) const;
 
 protected:
 	void paintEvent(QPaintEvent *event) override;
@@ -77,7 +79,7 @@ class TransparentChatWindow : public QWidget, public QAbstractNativeEventFilter 
 	Q_OBJECT
 
 public:
-	explicit TransparentChatWindow(EngineManager *engine, QWidget *parent = nullptr);
+	explicit TransparentChatWindow(DurianApiClient *api, QWidget *parent = nullptr);
 	~TransparentChatWindow() override;
 
 	void openChat();
@@ -100,10 +102,7 @@ protected:
 	bool nativeEventFilter(const QByteArray &eventType, void *message, qintptr *result) override;
 
 private:
-	void connectSseStream();
-	void disconnectSseStream();
-	void handleSseChunk();
-	void handleSseEventJson(const QByteArray &jsonBytes);
+	void handleSseEvent(const QString &eventName, const QJsonObject &payload);
 	void addSampleMessage();
 
 	QString configFilePath() const;
@@ -111,20 +110,26 @@ private:
 	void saveSettings() const;
 	void updateEditChrome();
 
-	EngineManager *m_engine = nullptr;
+	DurianApiClient *m_api = nullptr;
+	DurianTtsEngine *m_tts = nullptr;
 	ChatCanvasWidget *m_canvas = nullptr;
 	QWidget *m_toolbar = nullptr;
+	QWidget *m_ttsPanel = nullptr;
 	QComboBox *m_styleCombo = nullptr;
 	QComboBox *m_fontCombo = nullptr;
 	QComboBox *m_fadeCombo = nullptr;
 	QSlider *m_opacitySlider = nullptr;
 	QPushButton *m_eventsBtn = nullptr;
+	QPushButton *m_ttsBtn = nullptr;
+	QPushButton *m_ttsCfgBtn = nullptr;
+	QComboBox *m_ttsVoiceCombo = nullptr;
+	QComboBox *m_ttsRateCombo = nullptr;
+	QSlider *m_ttsVolSlider = nullptr;
+	QCheckBox *m_ttsAuthorChk = nullptr;
+	QCheckBox *m_ttsEventsChk = nullptr;
+	QCheckBox *m_ttsIgnoreCmdChk = nullptr;
 	QSizeGrip *m_sizeGrip = nullptr;
 
-	QNetworkAccessManager *m_net = nullptr;
-	QNetworkReply *m_sseReply = nullptr;
-	QByteArray m_sseBuffer;
-	QTimer *m_reconnectTimer = nullptr;
 	QTimer *m_animTimer = nullptr;
 
 	ChatVisualStyle m_style = ChatVisualStyle::GlassCards;
@@ -132,6 +137,14 @@ private:
 	int m_cardOpacity = 68;
 	int m_fadeSeconds = 30;
 	bool m_showEvents = true;
+	bool m_ttsEnabled = false;
+	bool m_ttsPanelOpen = false;
+	int m_ttsVoiceMode = 0;
+	int m_ttsVolume = 85;
+	double m_ttsRate = 1.0;
+	bool m_ttsReadAuthor = true;
+	bool m_ttsReadEvents = true;
+	bool m_ttsIgnoreCommands = true;
 	bool m_clickThrough = false;
 	bool m_dragging = false;
 	bool m_hotkeyRegistered = false;

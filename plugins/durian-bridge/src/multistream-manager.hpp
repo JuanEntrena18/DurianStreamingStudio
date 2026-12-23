@@ -26,7 +26,9 @@ struct MultistreamTarget {
 
 	obs_output_t *output = nullptr;
 	obs_service_t *service = nullptr;
+	bool starting = false;
 	bool active = false;
+	bool reconnecting = false;
 	QString lastError;
 };
 
@@ -46,13 +48,27 @@ public:
 
 	bool startTarget(const QString &id, QString *errorOut = nullptr);
 	void stopTarget(const QString &id);
-	void startAllTargets();
+	QString startAllTargets();
 	void startAutoTargets();
 	void stopAllTargets();
 
+signals:
+	void targetsChanged();
+
 private:
+	static void onOutputStarting(void *data, calldata_t *cd);
+	static void onOutputStart(void *data, calldata_t *cd);
+	static void onOutputStop(void *data, calldata_t *cd);
+	static void onOutputReconnect(void *data, calldata_t *cd);
+	static void onOutputReconnectSuccess(void *data, calldata_t *cd);
+	void handleOutputStoppedOnMainThread(obs_output_t *output, int code, const QString &errMsg);
+
 	QString configFilePath() const;
+	static QString protectKeyForStorage(const QString &plainKey);
+	static QString unprotectKeyFromStorage(const QString &storedKey, bool *wasPlaintextOut = nullptr);
 	MultistreamTarget *findTarget(const QString &id);
+	MultistreamTarget *findTargetByOutput(obs_output_t *output);
+	void disconnectOutputSignals(obs_output_t *output);
 	void releaseTargetHandles(MultistreamTarget &target);
 
 	QVector<MultistreamTarget> m_targets;

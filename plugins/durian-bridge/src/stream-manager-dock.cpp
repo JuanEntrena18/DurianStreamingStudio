@@ -6,19 +6,22 @@
 ******************************************************************************/
 
 #include "stream-manager-dock.hpp"
-#include "engine-manager.hpp"
+#include "durian-api-client.hpp"
+#include "durian-ui-kit.hpp"
 
 #include <obs.h>
 #include <obs-frontend-api.h>
 
+#include <QAbstractItemView>
 #include <QDateTime>
 #include <QFrame>
 #include <QHBoxLayout>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMessageBox>
+#include <QMetaObject>
 #include <QNetworkReply>
-#include <QNetworkRequest>
 #include <QScrollArea>
 #include <QSizePolicy>
 #include <QStyle>
@@ -63,89 +66,47 @@ bool probeAudioSourcesCb(void *param, obs_source_t *source)
 
 } // namespace
 
-StreamManagerDockWidget::StreamManagerDockWidget(EngineManager *engine, std::function<void()> onToggleTransparentChat,
+StreamManagerDockWidget::StreamManagerDockWidget(DurianApiClient *api, std::function<void()> onToggleTransparentChat,
 						 QWidget *parent)
 	: QWidget(parent),
-	  m_engine(engine),
+	  m_api(api),
 	  m_onToggleTransparentChat(std::move(onToggleTransparentChat))
 {
-	setObjectName("bcRoot");
+	setProperty("durianRoot", true);
 	setMinimumSize(255, 320);
 
 	setStyleSheet(
-		"QWidget#bcRoot { background: #0a0c14; color: #f1f5f9; font-family: 'Segoe UI', sans-serif; }"
-		// Tally header bar
-		"QWidget#tallyOffline { background: #121624; border: 1px solid #242b42; border-radius: 10px; }"
-		"QWidget#tallyLive { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #3a0d16, stop:1 #1a1020); "
-		"  border: 1px solid #ef4444; border-radius: 10px; }"
-		"QLabel#pillOffline { background: #1e2438; color: #94a3b8; border-radius: 6px; padding: 4px 9px; "
-		"  font-size: 11px; font-weight: 800; letter-spacing: 0.6px; }"
-		"QLabel#pillLive { background: #ef4444; color: #ffffff; border-radius: 6px; padding: 4px 9px; "
-		"  font-size: 11px; font-weight: 900; letter-spacing: 0.6px; }"
-		"QLabel#uptimeLbl { color: #f8fafc; font-family: 'Cascadia Mono', 'Consolas', monospace; "
-		"  font-size: 20px; font-weight: 800; }"
-		"QLabel#badgeOff { background: #171b2b; color: #475569; border: 1px solid #232940; border-radius: 5px; "
-		"  padding: 2px 6px; font-size: 10px; font-weight: 800; }"
-		"QLabel#badgeRecOn { background: rgba(239,68,68,45); color: #fca5a5; border: 1px solid #ef4444; "
-		"  border-radius: 5px; padding: 2px 6px; font-size: 10px; font-weight: 900; }"
-		"QLabel#badgeReplayOn { background: rgba(34,211,238,38); color: #67e8f9; border: 1px solid #22d3ee; "
-		"  border-radius: 5px; padding: 2px 6px; font-size: 10px; font-weight: 900; }"
-		// Telemetry cards
-		"QFrame#kpiCard { background: #121624; border: 1px solid #21273c; border-radius: 8px; }"
-		"QLabel#kpiTitle { color: #8492a6; font-size: 10px; font-weight: 800; letter-spacing: 0.5px; }"
-		"QLabel#kpiVal { color: #f8fafc; font-family: 'Cascadia Mono', 'Consolas', monospace; "
-		"  font-size: 17px; font-weight: 800; }"
-		"QLabel#kpiSub { color: #64748b; font-size: 10px; font-weight: 600; }"
-		// Section headers
-		"QLabel#secHdr { color: #94a3b8; font-size: 10px; font-weight: 800; letter-spacing: 0.8px; "
-		"  padding-top: 2px; }"
-		// Big broadcast buttons
-		"QPushButton { background: #161b2c; color: #e2e8f0; border: 1px solid #29314a; border-radius: 9px; "
-		"  padding: 10px 8px; font-size: 12px; font-weight: 800; min-height: 24px; }"
-		"QPushButton:hover { background: #1f263d; border-color: #6366f1; color: #ffffff; }"
-		"QPushButton:pressed { background: #111524; }"
-		// Stream button (Start = emerald, Stop = tally red)
-		"QPushButton#btnGoLive { background: #0f3d2e; border: 1.5px solid #10b981; color: #d1fae5; "
-		"  font-size: 13px; min-height: 28px; }"
-		"QPushButton#btnGoLive:hover { background: #14533e; border-color: #34d399; color: #ffffff; }"
-		"QPushButton#btnStopLive { background: #7f1d1d; border: 1.5px solid #ef4444; color: #ffffff; "
-		"  font-size: 13px; min-height: 28px; }"
-		"QPushButton#btnStopLive:hover { background: #991b1b; border-color: #f87171; }"
-		// Record button
-		"QPushButton#btnRecIdle { background: #191d30; border: 1.5px solid #3b4668; color: #e2e8f0; "
-		"  font-size: 13px; min-height: 28px; }"
-		"QPushButton#btnRecIdle:hover { background: #232944; border-color: #f87171; color: #ffffff; }"
-		"QPushButton#btnRecActive { background: #6b1525; border: 1.5px solid #f43f5e; color: #ffe4e6; "
-		"  font-size: 13px; min-height: 28px; }"
-		// Replay / Clip button
-		"QPushButton#btnReplay { background: #0e2c3a; border: 1px solid #22d3ee; color: #cffafe; min-height: 24px; }"
-		"QPushButton#btnReplay:hover { background: #144156; color: #ffffff; }"
-		// Studio mode / Transition / Chat
-		"QPushButton#btnStudioOn { background: #3b1f6e; border: 1.5px solid #a78bfa; color: #ffffff; }"
-		"QPushButton#btnTransition { background: #2c204d; border: 1px solid #8b5cf6; color: #ede9fe; }"
-		"QPushButton#btnTransition:hover { background: #3f2b70; color: #ffffff; }"
-		"QPushButton#btnChat { background: #1b2440; border: 1px solid #60a5fa; color: #dbeafe; }"
-		"QPushButton#btnChat:hover { background: #26345c; color: #ffffff; }"
-		// Audio mute buttons
-		"QPushButton#audioOn { background: #122624; border: 1px solid #10b981; color: #a7f3d0; min-height: 22px; }"
-		"QPushButton#audioOn:hover { background: #173633; color: #ffffff; }"
-		"QPushButton#audioMuted { background: #5c141d; border: 1.5px solid #ef4444; color: #fecaca; min-height: 22px; }"
-		"QPushButton#audioMuted:hover { background: #7a1b27; color: #ffffff; }"
-		// Scene buttons (Program tally)
-		"QPushButton#sceneBtn { background: #141827; border: 1px solid #262e47; color: #cbd5e1; "
-		"  padding: 9px 6px; font-size: 12px; font-weight: 700; min-height: 18px; }"
-		"QPushButton#sceneBtn:hover { background: #1e253b; border-color: #8b5cf6; color: #ffffff; }"
-		"QPushButton#sceneProgram { background: #4c1124; border: 1.5px solid #f43f5e; color: #ffffff; "
-		"  padding: 9px 6px; font-size: 12px; font-weight: 900; min-height: 18px; }"
-		// Metadata inputs
-		"QLineEdit { background: #121624; color: #f8fafc; border: 1px solid #28304a; border-radius: 7px; "
-		"  padding: 7px 9px; font-size: 12px; }"
-		"QLineEdit:focus { border-color: #8b5cf6; }"
-		"QPushButton#btnApply { background: #6d28d9; border: 1px solid #a78bfa; color: #ffffff; "
-		"  font-size: 12px; font-weight: 800; min-height: 20px; }"
-		"QPushButton#btnApply:hover { background: #7c3aed; }");
-
-	m_net = new QNetworkAccessManager(this);
+		ui::consoleBaseStyleSheet() +
+		// Broadcast Tally Strip (focal point of the console)
+		"QFrame#tallyOffline { background: #181A20; border: 1px solid #262933; border-radius: 6px; }"
+		"QFrame#tallyLive { background: #1E1517; border: 1px solid #E5484D; border-radius: 6px; }"
+		"QLabel#uptimeLbl { color: #ECEEF2; font-size: 22px; font-weight: 700; }"
+		// Compact recessed telemetry strip (no 4 separate rounded SaaS cards)
+		"QFrame#teleStrip { background: #15171C; border: 1px solid #262933; border-radius: 5px; }"
+		"QLabel#teleKey { color: #8E94A3; font-size: 11px; font-weight: 500; }"
+		"QLabel#teleVal { color: #ECEEF2; font-size: 15px; font-weight: 700; }"
+		"QLabel#teleSub { color: #6E7483; font-size: 10px; }"
+		// Primary broadcast controls
+		"QPushButton#btnGoLive { background: #D4A72C; border: 1px solid #E2B944; color: #111216; "
+		"  font-size: 13px; font-weight: 700; min-height: 30px; border-radius: 5px; }"
+		"QPushButton#btnGoLive:hover { background: #E2B944; }"
+		"QPushButton#btnStopLive { background: #C7363B; border: 1px solid #E5484D; color: #FFFFFF; "
+		"  font-size: 13px; font-weight: 700; min-height: 30px; border-radius: 5px; }"
+		"QPushButton#btnStopLive:hover { background: #DC4146; }"
+		"QPushButton#btnRecIdle { min-height: 26px; }"
+		"QPushButton#btnRecActive { background: #3A1619; border: 1px solid #E5484D; color: #FFD8D9; min-height: 26px; }"
+		"QPushButton#btnStudioOn { background: rgba(212,167,44,30); border: 1px solid #D4A72C; color: #F7E19C; }"
+		// Audio mute switches
+		"QPushButton#audioOn { background: #162621; border: 1px solid #2EB67D; color: #C8F5E1; min-height: 24px; }"
+		"QPushButton#audioOn:hover { background: #1C332C; color: #FFFFFF; }"
+		"QPushButton#audioMuted { background: #3A1619; border: 1px solid #E5484D; color: #FFD8D9; min-height: 24px; }"
+		"QPushButton#audioMuted:hover { background: #4F1D21; color: #FFFFFF; }"
+		// Scene matrix (Program tally red)
+		"QPushButton#sceneBtn { background: #181A20; border: 1px solid #262933; color: #C5C9D3; "
+		"  padding: 7px 6px; font-size: 12px; font-weight: 600; }"
+		"QPushButton#sceneBtn:hover { background: #20232B; border-color: #454B5E; color: #FFFFFF; }"
+		"QPushButton#sceneProgram { background: #2D1619; border: 1px solid #E5484D; color: #FFFFFF; "
+		"  padding: 7px 6px; font-size: 12px; font-weight: 700; }");
 
 	auto *outer = new QVBoxLayout(this);
 	outer->setContentsMargins(0, 0, 0, 0);
@@ -157,167 +118,254 @@ StreamManagerDockWidget::StreamManagerDockWidget(EngineManager *engine, std::fun
 	scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 
 	auto *content = new QWidget(scroll);
-	content->setObjectName("bcRoot");
+	content->setProperty("durianRoot", true);
 	auto *root = new QVBoxLayout(content);
 	root->setContentsMargins(10, 10, 10, 10);
 	root->setSpacing(10);
 
-	// ── 1. TALLY HEADER (ON AIR / OFFLINE + UPTIME + REC/REPLAY BADGES) ──
-	m_tallyBar = new QWidget(content);
+	// ── 1. TALLY BAR (FOCAL ELEMENT: STATE + TABULAR UPTIME + GO LIVE) ──
+	auto *tallyFrame = new QFrame(content);
+	m_tallyBar = tallyFrame;
 	m_tallyBar->setObjectName("tallyOffline");
 	auto *tallyLay = new QVBoxLayout(m_tallyBar);
-	tallyLay->setContentsMargins(10, 9, 10, 9);
-	tallyLay->setSpacing(6);
+	tallyLay->setContentsMargins(10, 9, 10, 10);
+	tallyLay->setSpacing(8);
 
 	auto *tallyTop = new QHBoxLayout();
-	tallyTop->setSpacing(8);
-	m_livePill = new QLabel("● EN ESPERA", m_tallyBar);
-	m_livePill->setObjectName("pillOffline");
+	tallyTop->setSpacing(6);
+	m_livePill = new QLabel("En espera", m_tallyBar);
+	m_livePill->setObjectName("pillIdle");
 	tallyTop->addWidget(m_livePill);
 	tallyTop->addStretch(1);
 
-	m_recBadge = new QLabel("REC", m_tallyBar);
-	m_recBadge->setObjectName("badgeOff");
+	m_recBadge = new QLabel("Rec", m_tallyBar);
+	m_recBadge->setObjectName("pillIdle");
 	tallyTop->addWidget(m_recBadge);
 
-	m_replayBadge = new QLabel("REPLAY", m_tallyBar);
-	m_replayBadge->setObjectName("badgeOff");
+	m_replayBadge = new QLabel("Replay", m_tallyBar);
+	m_replayBadge->setObjectName("pillIdle");
 	tallyTop->addWidget(m_replayBadge);
 	tallyLay->addLayout(tallyTop);
 
 	m_uptimeLabel = new QLabel("00:00:00", m_tallyBar);
 	m_uptimeLabel->setObjectName("uptimeLbl");
-	m_uptimeLabel->setAlignment(Qt::AlignCenter);
+	m_uptimeLabel->setFont(ui::monoFont(16, QFont::Bold));
+	m_uptimeLabel->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
 	tallyLay->addWidget(m_uptimeLabel);
-	root->addWidget(m_tallyBar);
 
-	// ── 2. TELEMETRY 2x2 GRID (CLEAR BROADCAST READOUTS) ──
-	auto *kpiGrid = new QGridLayout();
-	kpiGrid->setSpacing(6);
-
-	auto makeKpiCard = [&](const QString &title, QLabel *&valOut, QLabel **subOut = nullptr) {
-		auto *card = new QFrame(content);
-		card->setObjectName("kpiCard");
-		auto *cl = new QVBoxLayout(card);
-		cl->setContentsMargins(9, 7, 9, 7);
-		cl->setSpacing(1);
-
-		auto *t = new QLabel(title, card);
-		t->setObjectName("kpiTitle");
-		cl->addWidget(t);
-
-		valOut = new QLabel("—", card);
-		valOut->setObjectName("kpiVal");
-		cl->addWidget(valOut);
-
-		if (subOut) {
-			auto *s = new QLabel("TW + YT", card);
-			s->setObjectName("kpiSub");
-			cl->addWidget(s);
-			*subOut = s;
-		}
-		return card;
-	};
-
-	kpiGrid->addWidget(makeKpiCard("ESPECTADORES", m_viewersVal, &m_viewersSub), 0, 0);
-	kpiGrid->addWidget(makeKpiCard("FPS", m_fpsVal), 0, 1);
-	kpiGrid->addWidget(makeKpiCard("BITRATE", m_bitrateVal), 1, 0);
-	kpiGrid->addWidget(makeKpiCard("DROPPED", m_droppedVal), 1, 1);
-	root->addLayout(kpiGrid);
-
-	// ── 3. MAIN BROADCAST CONTROLS (BIG TACTILE BUTTONS) ──
-	auto *ctrlLbl = new QLabel("CONTROL DE REALIZACIÓN", content);
-	ctrlLbl->setObjectName("secHdr");
-	root->addWidget(ctrlLbl);
-
-	auto *ctrlGrid = new QGridLayout();
-	ctrlGrid->setSpacing(7);
-
-	m_streamBtn = new QPushButton("▶  INICIAR DIRECTO", content);
+	m_streamBtn = new QPushButton("Iniciar directo", m_tallyBar);
+	m_streamBtn->setIcon(ui::svgIcon(ui::icons::kPlay, QColor("#111216"), 14));
 	m_streamBtn->setObjectName("btnGoLive");
 	m_streamBtn->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 	connect(m_streamBtn, &QPushButton::clicked, this, &StreamManagerDockWidget::toggleStreaming);
-	ctrlGrid->addWidget(m_streamBtn, 0, 0, 1, 2);
+	tallyLay->addWidget(m_streamBtn);
+	root->addWidget(m_tallyBar);
 
-	m_recordBtn = new QPushButton("● GRABAR", content);
+	// ── 2. RECESSED TELEMETRY STRIP (2x2 COMPACT READOUTS) ──
+	auto *teleStrip = new QFrame(content);
+	teleStrip->setObjectName("teleStrip");
+	auto *kpiGrid = new QGridLayout(teleStrip);
+	kpiGrid->setContentsMargins(10, 8, 10, 8);
+	kpiGrid->setHorizontalSpacing(12);
+	kpiGrid->setVerticalSpacing(8);
+
+	auto addTeleCell = [&](int r, int c, const QString &label, QLabel *&valOut, QLabel **subOut = nullptr) {
+		auto *cell = new QVBoxLayout();
+		cell->setSpacing(1);
+		auto *k = new QLabel(label, teleStrip);
+		k->setObjectName("teleKey");
+		cell->addWidget(k);
+
+		valOut = new QLabel("—", teleStrip);
+		valOut->setObjectName("teleVal");
+		valOut->setFont(ui::monoFont(11, QFont::Bold));
+		cell->addWidget(valOut);
+
+		if (subOut) {
+			auto *s = new QLabel("Twitch / YouTube", teleStrip);
+			s->setObjectName("teleSub");
+			cell->addWidget(s);
+			*subOut = s;
+		}
+		kpiGrid->addLayout(cell, r, c);
+	};
+
+	addTeleCell(0, 0, "Espectadores", m_viewersVal, &m_viewersSub);
+	addTeleCell(0, 1, "FPS", m_fpsVal);
+	addTeleCell(1, 0, "Bitrate", m_bitrateVal);
+	addTeleCell(1, 1, "Perdidos", m_droppedVal);
+	root->addWidget(teleStrip);
+
+	// ── 3. REALIZACIÓN CONTROLS ──
+	auto *ctrlLbl = new QLabel("Realización", content);
+	ctrlLbl->setObjectName("secTitle");
+	root->addWidget(ctrlLbl);
+
+	auto *ctrlGrid = new QGridLayout();
+	ctrlGrid->setSpacing(6);
+
+	m_recordBtn = new QPushButton("Grabar", content);
+	m_recordBtn->setIcon(ui::svgIcon(ui::icons::kRecord, QColor("#E5484D"), 13));
 	m_recordBtn->setObjectName("btnRecIdle");
 	connect(m_recordBtn, &QPushButton::clicked, this, &StreamManagerDockWidget::toggleRecording);
-	ctrlGrid->addWidget(m_recordBtn, 1, 0);
+	ctrlGrid->addWidget(m_recordBtn, 0, 0);
 
-	m_replayBtn = new QPushButton("⚡ GUARDAR CLIP", content);
-	m_replayBtn->setObjectName("btnReplay");
+	m_replayBtn = new QPushButton("Guardar clip", content);
+	m_replayBtn->setIcon(ui::svgIcon(ui::icons::kBolt, QColor("#7CC0FA"), 14));
+	m_replayBtn->setObjectName("btnInfo");
 	connect(m_replayBtn, &QPushButton::clicked, this, &StreamManagerDockWidget::triggerSaveReplay);
-	ctrlGrid->addWidget(m_replayBtn, 1, 1);
+	ctrlGrid->addWidget(m_replayBtn, 0, 1);
 
-	m_studioModeBtn = new QPushButton("🎛 MODO ESTUDIO", content);
+	m_studioModeBtn = new QPushButton("Modo estudio", content);
+	m_studioModeBtn->setIcon(ui::svgIcon(ui::icons::kSliders, QColor("#ECEEF2"), 14));
 	connect(m_studioModeBtn, &QPushButton::clicked, this, &StreamManagerDockWidget::toggleStudioMode);
-	ctrlGrid->addWidget(m_studioModeBtn, 2, 0);
+	ctrlGrid->addWidget(m_studioModeBtn, 1, 0);
 
-	m_transitionBtn = new QPushButton("⇄ TRANSICIÓN", content);
-	m_transitionBtn->setObjectName("btnTransition");
+	m_transitionBtn = new QPushButton("Transición", content);
+	m_transitionBtn->setIcon(ui::svgIcon(ui::icons::kSwap, QColor("#ECEEF2"), 14));
 	connect(m_transitionBtn, &QPushButton::clicked, this, &StreamManagerDockWidget::triggerTransition);
-	ctrlGrid->addWidget(m_transitionBtn, 2, 1);
+	ctrlGrid->addWidget(m_transitionBtn, 1, 1);
 
-	m_chatBtn = new QPushButton("💬 CHAT TRANSPARENTE (Ctrl+Shift+T)", content);
-	m_chatBtn->setObjectName("btnChat");
+	m_chatBtn = new QPushButton("Chat transparente (Ctrl+Shift+T)", content);
+	m_chatBtn->setIcon(ui::svgIcon(ui::icons::kChat, QColor("#ECEEF2"), 14));
 	connect(m_chatBtn, &QPushButton::clicked, this, [this]() {
 		if (m_onToggleTransparentChat) m_onToggleTransparentChat();
-		flashStatus("✓ Chat Transparente alternado");
+		flashStatus("Chat transparente alternado");
 	});
-	ctrlGrid->addWidget(m_chatBtn, 3, 0, 1, 2);
+	ctrlGrid->addWidget(m_chatBtn, 2, 0, 1, 2);
 	root->addLayout(ctrlGrid);
 
-	// ── 4. QUICK AUDIO MUTE (MIC + DESKTOP) ──
-	auto *audioLbl = new QLabel("AUDIO RÁPIDO", content);
-	audioLbl->setObjectName("secHdr");
+	// ── 4. AUDIO MUTE SWITCHES ──
+	auto *audioLbl = new QLabel("Audio", content);
+	audioLbl->setObjectName("secTitle");
 	root->addWidget(audioLbl);
 
 	auto *audioRow = new QHBoxLayout();
-	audioRow->setSpacing(7);
+	audioRow->setSpacing(6);
 
-	m_micBtn = new QPushButton("🎙 MIC", content);
+	m_micBtn = new QPushButton("Mic activo", content);
+	m_micBtn->setIcon(ui::svgIcon(ui::icons::kMicOn, QColor("#C8F5E1"), 14));
 	m_micBtn->setObjectName("audioOn");
 	connect(m_micBtn, &QPushButton::clicked, this, [this]() {
-		toggleAudioSourceMute(m_micSourceName, m_micBtn, "🎙 MIC ON", "🎙 MIC MUTE");
+		toggleAudioSourceMute(m_micSourceName, m_micBtn, "Mic activo", "Mic silenciado");
 	});
 	audioRow->addWidget(m_micBtn, 1);
 
-	m_desktopBtn = new QPushButton("🔊 AUDIO", content);
+	m_desktopBtn = new QPushButton("Audio activo", content);
+	m_desktopBtn->setIcon(ui::svgIcon(ui::icons::kSpeakerOn, QColor("#C8F5E1"), 14));
 	m_desktopBtn->setObjectName("audioOn");
 	connect(m_desktopBtn, &QPushButton::clicked, this, [this]() {
-		toggleAudioSourceMute(m_desktopSourceName, m_desktopBtn, "🔊 AUDIO ON", "🔇 AUDIO MUTE");
+		toggleAudioSourceMute(m_desktopSourceName, m_desktopBtn, "Audio activo", "Audio silenciado");
 	});
 	audioRow->addWidget(m_desktopBtn, 1);
 	root->addLayout(audioRow);
 
-	// ── 5. SCENE SWITCHER (PROGRAM TALLY GRID) ──
-	auto *scenesLbl = new QLabel("ESCENAS (PROGRAMA)", content);
-	scenesLbl->setObjectName("secHdr");
+	// ── 5. SCENES (PROGRAM TALLY GRID) ──
+	auto *scenesLbl = new QLabel("Escenas", content);
+	scenesLbl->setObjectName("secTitle");
 	root->addWidget(scenesLbl);
 
 	m_scenesContainer = new QWidget(content);
 	m_scenesGrid = new QGridLayout(m_scenesContainer);
 	m_scenesGrid->setContentsMargins(0, 0, 0, 0);
-	m_scenesGrid->setSpacing(6);
+	m_scenesGrid->setSpacing(5);
 	root->addWidget(m_scenesContainer);
 
-	// ── 6. STREAM INFO (TITLE + CATEGORY) ──
-	auto *metaLbl = new QLabel("DATOS DEL DIRECTO (TWITCH + YT)", content);
-	metaLbl->setObjectName("secHdr");
+	// ── 6. STREAM METADATA (TITLE + TWITCH GAME SEARCH + YOUTUBE CATEGORY) ──
+	auto *metaLbl = new QLabel("Información del directo", content);
+	metaLbl->setObjectName("secTitle");
 	root->addWidget(metaLbl);
 
 	m_titleEdit = new QLineEdit(content);
-	m_titleEdit->setPlaceholderText("Título del directo...");
+	m_titleEdit->setPlaceholderText("Título para Twitch y YouTube");
 	connect(m_titleEdit, &QLineEdit::returnPressed, this, &StreamManagerDockWidget::applyStreamMetadata);
 	root->addWidget(m_titleEdit);
 
+	auto *gameRow = new QHBoxLayout();
+	gameRow->setSpacing(4);
 	m_gameEdit = new QLineEdit(content);
-	m_gameEdit->setPlaceholderText("Categoría / Juego (ej. Just Chatting)...");
+	m_gameEdit->setPlaceholderText("Juego / Categoría Twitch (escribe para buscar)");
 	connect(m_gameEdit, &QLineEdit::returnPressed, this, &StreamManagerDockWidget::applyStreamMetadata);
-	root->addWidget(m_gameEdit);
 
-	m_applyMetaBtn = new QPushButton("ACTUALIZAR TÍTULO Y CATEGORÍA", content);
-	m_applyMetaBtn->setObjectName("btnApply");
+	const QStringList defaultGames = {
+		"Just Chatting",      "Valorant",       "Fortnite",          "League of Legends",
+		"Minecraft",          "Counter-Strike 2", "Grand Theft Auto V", "Apex Legends",
+		"World of Warcraft",  "Call of Duty: Warzone", "IRL",        "Music",
+		"Software and Game Development",
+	};
+	m_gameModel = new QStringListModel(defaultGames, this);
+	m_gameCompleter = new QCompleter(m_gameModel, this);
+	m_gameCompleter->setCaseSensitivity(Qt::CaseInsensitive);
+	m_gameCompleter->setFilterMode(Qt::MatchContains);
+	m_gameCompleter->setCompletionMode(QCompleter::UnfilteredPopupCompletion);
+	m_gameCompleter->setMaxVisibleItems(8);
+	m_gameCompleter->popup()->setStyleSheet(
+		"QListView { background: #181A20; color: #ECEEF2; border: 1px solid #D4A72C; "
+		"  border-radius: 4px; padding: 2px; font-size: 12px; outline: none; }"
+		"QListView::item { padding: 5px 8px; border-radius: 3px; }"
+		"QListView::item:hover { background: #242731; }"
+		"QListView::item:selected { background: rgba(212,167,44,45); color: #FFFFFF; }");
+	m_gameEdit->setCompleter(m_gameCompleter);
+
+	m_gameSearchTimer = new QTimer(this);
+	m_gameSearchTimer->setSingleShot(true);
+	m_gameSearchTimer->setInterval(260);
+	connect(m_gameSearchTimer, &QTimer::timeout, this, &StreamManagerDockWidget::searchTwitchCategories);
+
+	connect(m_gameEdit, &QLineEdit::textEdited, this, [this](const QString &txt) {
+		if (m_suppressGameSearch) return;
+		if (txt.trimmed().size() >= 2) {
+			m_gameSearchTimer->start();
+		} else {
+			m_gameSearchTimer->stop();
+			m_gameCompleter->complete();
+		}
+	});
+	connect(m_gameCompleter, QOverload<const QString &>::of(&QCompleter::activated), this, [this](const QString &sel) {
+		m_suppressGameSearch = true;
+		m_gameEdit->setText(sel);
+		m_suppressGameSearch = false;
+	});
+	gameRow->addWidget(m_gameEdit, 1);
+
+	auto *gameDropBtn = new QPushButton("▾", content);
+	gameDropBtn->setFixedWidth(28);
+	gameDropBtn->setToolTip("Desplegar categorías de Twitch");
+	connect(gameDropBtn, &QPushButton::clicked, this, [this]() {
+		m_gameEdit->setFocus();
+		if (m_gameEdit->text().trimmed().size() >= 2) {
+			searchTwitchCategories();
+		} else {
+			m_gameCompleter->complete();
+		}
+	});
+	gameRow->addWidget(gameDropBtn);
+	root->addLayout(gameRow);
+
+	// YouTube Category selector
+	m_ytCategoryCombo = new QComboBox(content);
+	m_ytCategoryCombo->setToolTip("Categoría de emisión en YouTube Live");
+	const QVector<std::pair<QString, QString>> ytDefaults = {
+		{"20", "YouTube: Videojuegos (Gaming)"},
+		{"24", "YouTube: Entretenimiento"},
+		{"22", "YouTube: Personas y blogs"},
+		{"10", "YouTube: Música"},
+		{"28", "YouTube: Ciencia y tecnología"},
+		{"17", "YouTube: Deportes"},
+		{"23", "YouTube: Comedia"},
+		{"27", "YouTube: Educación"},
+		{"25", "YouTube: Noticias y política"},
+		{"26", "YouTube: Consejos y estilo"},
+		{"1", "YouTube: Cine y animación"},
+		{"2", "YouTube: Motor y vehículos"},
+	};
+	for (const auto &c : ytDefaults) {
+		m_ytCategoryCombo->addItem(c.second, c.first);
+	}
+	root->addWidget(m_ytCategoryCombo);
+
+	m_applyMetaBtn = new QPushButton("Guardar título y categoría", content);
+	m_applyMetaBtn->setObjectName("btnAccent");
 	connect(m_applyMetaBtn, &QPushButton::clicked, this, &StreamManagerDockWidget::applyStreamMetadata);
 	root->addWidget(m_applyMetaBtn);
 
@@ -337,11 +385,17 @@ StreamManagerDockWidget::StreamManagerDockWidget(EngineManager *engine, std::fun
 	m_statusTimer->setSingleShot(true);
 	connect(m_statusTimer, &QTimer::timeout, m_statusLabel, &QWidget::hide);
 
-	// 1 Hz native OBS telemetry & button sync
+	// 1 Hz timer ONLY for continuous telemetry (uptime, FPS, bitrate, dropped)
 	m_obsTimer = new QTimer(this);
 	m_obsTimer->setInterval(1000);
 	connect(m_obsTimer, &QTimer::timeout, this, &StreamManagerDockWidget::pollObsTelemetry);
 	m_obsTimer->start();
+
+	// Light 4s fallback for external audio mute changes
+	m_audioTimer = new QTimer(this);
+	m_audioTimer->setInterval(4000);
+	connect(m_audioTimer, &QTimer::timeout, this, &StreamManagerDockWidget::refreshAudioControls);
+	m_audioTimer->start();
 
 	// 12 s backend HUD poll (viewers, title, category)
 	m_hudTimer = new QTimer(this);
@@ -349,11 +403,68 @@ StreamManagerDockWidget::StreamManagerDockWidget(EngineManager *engine, std::fun
 	connect(m_hudTimer, &QTimer::timeout, this, &StreamManagerDockWidget::pollBackendHud);
 	m_hudTimer->start();
 
+	obs_frontend_add_event_callback(&StreamManagerDockWidget::onObsFrontendEvent, this);
+
+	syncObsStateButtons();
+	refreshScenes();
+	refreshAudioControls();
 	pollObsTelemetry();
-	QTimer::singleShot(1500, this, &StreamManagerDockWidget::pollBackendHud);
+	if (m_api) {
+		connect(m_api, &DurianApiClient::channelLoginResolved, this,
+			[this](const QString &) { pollBackendHud(); });
+		connect(m_api, &DurianApiClient::engineReady, this, [this]() {
+			pollBackendHud();
+			loadYouTubeCategories();
+		});
+		if (m_api->isEngineReady()) {
+			pollBackendHud();
+			loadYouTubeCategories();
+		}
+	}
 }
 
-StreamManagerDockWidget::~StreamManagerDockWidget() = default;
+StreamManagerDockWidget::~StreamManagerDockWidget()
+{
+	obs_frontend_remove_event_callback(&StreamManagerDockWidget::onObsFrontendEvent, this);
+}
+
+void StreamManagerDockWidget::onObsFrontendEvent(enum obs_frontend_event event, void *data)
+{
+	auto *self = static_cast<StreamManagerDockWidget *>(data);
+	if (!self) return;
+	QMetaObject::invokeMethod(self, [self, event]() { self->handleObsEvent(event); }, Qt::QueuedConnection);
+}
+
+void StreamManagerDockWidget::handleObsEvent(enum obs_frontend_event event)
+{
+	switch (event) {
+	case OBS_FRONTEND_EVENT_STREAMING_STARTING:
+	case OBS_FRONTEND_EVENT_STREAMING_STARTED:
+	case OBS_FRONTEND_EVENT_STREAMING_STOPPING:
+	case OBS_FRONTEND_EVENT_STREAMING_STOPPED:
+	case OBS_FRONTEND_EVENT_RECORDING_STARTING:
+	case OBS_FRONTEND_EVENT_RECORDING_STARTED:
+	case OBS_FRONTEND_EVENT_RECORDING_STOPPING:
+	case OBS_FRONTEND_EVENT_RECORDING_STOPPED:
+	case OBS_FRONTEND_EVENT_REPLAY_BUFFER_STARTING:
+	case OBS_FRONTEND_EVENT_REPLAY_BUFFER_STARTED:
+	case OBS_FRONTEND_EVENT_REPLAY_BUFFER_STOPPING:
+	case OBS_FRONTEND_EVENT_REPLAY_BUFFER_STOPPED:
+	case OBS_FRONTEND_EVENT_STUDIO_MODE_ENABLED:
+	case OBS_FRONTEND_EVENT_STUDIO_MODE_DISABLED:
+		syncObsStateButtons();
+		break;
+	case OBS_FRONTEND_EVENT_SCENE_CHANGED:
+	case OBS_FRONTEND_EVENT_SCENE_LIST_CHANGED:
+	case OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGED:
+	case OBS_FRONTEND_EVENT_FINISHED_LOADING:
+		refreshScenes();
+		refreshAudioControls();
+		break;
+	default:
+		break;
+	}
+}
 
 QString StreamManagerDockWidget::formatDuration(qint64 totalSeconds) const
 {
@@ -370,10 +481,10 @@ QString StreamManagerDockWidget::formatDuration(qint64 totalSeconds) const
 void StreamManagerDockWidget::flashStatus(const QString &msg, bool isAlert)
 {
 	m_statusLabel->setStyleSheet(
-		isAlert ? "background: #450a0a; color: #fecaca; border-top: 1px solid #ef4444; "
-			  "padding: 6px 8px; font-size: 11px; font-weight: 700;"
-			: "background: #171430; color: #e9d5ff; border-top: 1px solid #8b5cf6; "
-			  "padding: 6px 8px; font-size: 11px; font-weight: 700;");
+		isAlert ? "background: #2C1518; color: #FFD8D9; border-top: 1px solid #E5484D; "
+			  "padding: 6px 10px; font-size: 11px; font-weight: 600;"
+			: "background: #1C1D24; color: #F7E19C; border-top: 1px solid #D4A72C; "
+			  "padding: 6px 10px; font-size: 11px; font-weight: 600;");
 	m_statusLabel->setText(msg);
 	m_statusLabel->show();
 	m_statusTimer->start(2800);
@@ -396,79 +507,62 @@ void StreamManagerDockWidget::syncObsStateButtons()
 		}
 	}
 
-	const QString targetTally = streaming ? "tallyLive" : "tallyOffline";
-	if (m_tallyBar->objectName() != targetTally) {
-		m_tallyBar->setObjectName(targetTally);
-		m_tallyBar->style()->unpolish(m_tallyBar);
-		m_tallyBar->style()->polish(m_tallyBar);
-	}
+	ui::setWidgetRole(m_tallyBar, streaming ? QStringLiteral("tallyLive") : QStringLiteral("tallyOffline"));
 
-	m_livePill->setText(streaming ? "● EN DIRECTO" : "● EN ESPERA");
-	const QString targetPill = streaming ? "pillLive" : "pillOffline";
-	if (m_livePill->objectName() != targetPill) {
-		m_livePill->setObjectName(targetPill);
-		m_livePill->style()->unpolish(m_livePill);
-		m_livePill->style()->polish(m_livePill);
-	}
+	m_livePill->setText(streaming ? QStringLiteral("En directo") : QStringLiteral("En espera"));
+	ui::setWidgetRole(m_livePill, streaming ? QStringLiteral("pillLive") : QStringLiteral("pillIdle"));
 
 	m_uptimeLabel->setText(streaming ? formatDuration(m_streamClock.elapsed() / 1000) : QStringLiteral("00:00:00"));
 
-	// REC / REPLAY badges
-	auto setBadge = [](QLabel *lbl, const QString &objName) {
-		if (lbl->objectName() != objName) {
-			lbl->setObjectName(objName);
-			lbl->style()->unpolish(lbl);
-			lbl->style()->polish(lbl);
-		}
-	};
-	setBadge(m_recBadge, recording ? "badgeRecOn" : "badgeOff");
-	setBadge(m_replayBadge, replay ? "badgeReplayOn" : "badgeOff");
+	ui::setWidgetRole(m_recBadge, recording ? QStringLiteral("pillLive") : QStringLiteral("pillIdle"));
+	ui::setWidgetRole(m_replayBadge, replay ? QStringLiteral("pillInfo") : QStringLiteral("pillIdle"));
 
 	// Stream button
-	m_streamBtn->setText(streaming ? "■  DETENER DIRECTO" : "▶  INICIAR DIRECTO");
-	const QString streamObj = streaming ? "btnStopLive" : "btnGoLive";
+	m_streamBtn->setText(streaming ? QStringLiteral("Detener directo") : QStringLiteral("Iniciar directo"));
+	const QString streamObj = streaming ? QStringLiteral("btnStopLive") : QStringLiteral("btnGoLive");
 	if (m_streamBtn->objectName() != streamObj) {
-		m_streamBtn->setObjectName(streamObj);
-		m_streamBtn->style()->unpolish(m_streamBtn);
-		m_streamBtn->style()->polish(m_streamBtn);
+		m_streamBtn->setIcon(ui::svgIcon(streaming ? ui::icons::kStop : ui::icons::kPlay,
+						 streaming ? QColor("#FFFFFF") : QColor("#111216"), 14));
+		ui::setWidgetRole(m_streamBtn, streamObj);
 	}
 
 	// Record button
-	m_recordBtn->setText(recording ? "■ PARAR REC" : "● GRABAR");
-	const QString recObj = recording ? "btnRecActive" : "btnRecIdle";
+	m_recordBtn->setText(recording ? QStringLiteral("Detener grabación") : QStringLiteral("Grabar"));
+	const QString recObj = recording ? QStringLiteral("btnRecActive") : QStringLiteral("btnRecIdle");
 	if (m_recordBtn->objectName() != recObj) {
-		m_recordBtn->setObjectName(recObj);
-		m_recordBtn->style()->unpolish(m_recordBtn);
-		m_recordBtn->style()->polish(m_recordBtn);
+		m_recordBtn->setIcon(ui::svgIcon(recording ? ui::icons::kStop : ui::icons::kRecord,
+						 recording ? QColor("#FFD8D9") : QColor("#E5484D"), 13));
+		ui::setWidgetRole(m_recordBtn, recObj);
 	}
 
 	// Replay button
-	m_replayBtn->setText(replay ? "⚡ GUARDAR CLIP" : "⚡ ACTIVAR REPLAY");
+	m_replayBtn->setText(replay ? QStringLiteral("Guardar clip") : QStringLiteral("Activar replay"));
 
 	// Studio mode button
-	m_studioModeBtn->setText(studio ? "🎛 ESTUDIO: ON" : "🎛 MODO ESTUDIO");
-	const QString studioObj = studio ? "btnStudioOn" : "";
-	if (m_studioModeBtn->objectName() != studioObj) {
-		m_studioModeBtn->setObjectName(studioObj);
-		m_studioModeBtn->style()->unpolish(m_studioModeBtn);
-		m_studioModeBtn->style()->polish(m_studioModeBtn);
-	}
+	m_studioModeBtn->setText(studio ? QStringLiteral("Estudio activo") : QStringLiteral("Modo estudio"));
+	ui::setWidgetRole(m_studioModeBtn, studio ? QStringLiteral("btnStudioOn") : QString());
 	m_transitionBtn->setEnabled(studio);
 }
 
 void StreamManagerDockWidget::pollObsTelemetry()
 {
-	syncObsStateButtons();
+	// Only update uptime clock every second when live (state changes are event-driven)
+	if (obs_frontend_streaming_active()) {
+		if (!m_wasStreaming) {
+			syncObsStateButtons();
+		} else {
+			m_uptimeLabel->setText(formatDuration(m_streamClock.elapsed() / 1000));
+		}
+	}
 
-	// FPS
+	// FPS (only update stylesheet when color tier changes!)
 	const double fps = obs_get_active_fps();
 	m_fpsVal->setText(QString::number(fps, 'f', 1));
-	if (fps >= 55.0) {
-		m_fpsVal->setStyleSheet("color: #34d399;");
-	} else if (fps >= 29.0) {
-		m_fpsVal->setStyleSheet("color: #fbbf24;");
-	} else {
-		m_fpsVal->setStyleSheet("color: #f87171;");
+	const int fpsTier = fps >= 55.0 ? 2 : (fps >= 29.0 ? 1 : 0);
+	if (fpsTier != m_lastFpsTier) {
+		m_lastFpsTier = fpsTier;
+		m_fpsVal->setStyleSheet(fpsTier == 2 ? "color: #34d399;"
+						     : (fpsTier == 1 ? "color: #fbbf24;" : "color: #f87171;"));
 	}
 
 	// Stream output bitrate + dropped frames
@@ -490,20 +584,25 @@ void StreamManagerDockWidget::pollObsTelemetry()
 		const int total = obs_output_get_total_frames(out);
 		const double pct = total > 0 ? (100.0 * dropped / total) : 0.0;
 		m_droppedVal->setText(QStringLiteral("%1 (%2%)").arg(dropped).arg(pct, 0, 'f', 1));
-		m_droppedVal->setStyleSheet(pct > 1.0 ? "color: #f87171;" : (dropped > 0 ? "color: #fbbf24;" : "color: #34d399;"));
+		const int dropTier = pct > 1.0 ? 3 : (dropped > 0 ? 2 : 1);
+		if (dropTier != m_lastDroppedTier) {
+			m_lastDroppedTier = dropTier;
+			m_droppedVal->setStyleSheet(
+				dropTier == 3 ? "color: #f87171;" : (dropTier == 2 ? "color: #fbbf24;" : "color: #34d399;"));
+		}
 	} else {
 		m_bitrateVal->setText("—");
 		m_droppedVal->setText("0 (0.0%)");
-		m_droppedVal->setStyleSheet("color: #94a3b8;");
+		if (m_lastDroppedTier != 0) {
+			m_lastDroppedTier = 0;
+			m_droppedVal->setStyleSheet("color: #94a3b8;");
+		}
 		m_prevBytesSent = 0;
 		m_prevBytesTimeMs = 0;
 	}
 	if (out) {
 		obs_output_release(out);
 	}
-
-	refreshScenes();
-	refreshAudioControls();
 }
 
 void StreamManagerDockWidget::refreshScenes()
@@ -565,7 +664,8 @@ void StreamManagerDockWidget::refreshAudioControls()
 	m_micSourceName = probe.micName;
 	m_desktopSourceName = probe.desktopName;
 
-	auto updateAudioBtn = [](QPushButton *btn, const QString &srcName, const QString &onLbl, const QString &muteLbl) {
+	auto updateAudioBtn = [](QPushButton *btn, const QString &srcName, const QString &onLbl, const QString &muteLbl,
+				 const char *onIcon, const char *muteIcon) {
 		if (srcName.isEmpty()) {
 			btn->setEnabled(false);
 			btn->setText(onLbl + " —");
@@ -580,14 +680,17 @@ void StreamManagerDockWidget::refreshAudioControls()
 		btn->setText(muted ? muteLbl : onLbl);
 		const QString obj = muted ? "audioMuted" : "audioOn";
 		if (btn->objectName() != obj) {
+			btn->setIcon(ui::svgIcon(muted ? muteIcon : onIcon,
+						 muted ? QColor("#fecaca") : QColor("#a7f3d0"), 15));
 			btn->setObjectName(obj);
 			btn->style()->unpolish(btn);
 			btn->style()->polish(btn);
 		}
 	};
 
-	updateAudioBtn(m_micBtn, m_micSourceName, "🎙 MIC ON", "🎙 MIC MUTE");
-	updateAudioBtn(m_desktopBtn, m_desktopSourceName, "🔊 AUDIO ON", "🔇 AUDIO MUTE");
+	updateAudioBtn(m_micBtn, m_micSourceName, "Mic activo", "Mic silenciado", ui::icons::kMicOn, ui::icons::kMicOff);
+	updateAudioBtn(m_desktopBtn, m_desktopSourceName, "Audio activo", "Audio silenciado", ui::icons::kSpeakerOn,
+		       ui::icons::kSpeakerOff);
 }
 
 void StreamManagerDockWidget::toggleAudioSourceMute(const QString &sourceName, QPushButton *btn,
@@ -600,7 +703,11 @@ void StreamManagerDockWidget::toggleAudioSourceMute(const QString &sourceName, Q
 	obs_source_set_muted(src, nextMuted);
 	obs_source_release(src);
 
+	const bool isMic = (btn == m_micBtn);
 	btn->setText(nextMuted ? mutedLabel : activeLabel);
+	btn->setIcon(ui::svgIcon(nextMuted ? (isMic ? ui::icons::kMicOff : ui::icons::kSpeakerOff)
+					   : (isMic ? ui::icons::kMicOn : ui::icons::kSpeakerOn),
+				 nextMuted ? QColor("#fecaca") : QColor("#a7f3d0"), 15));
 	btn->setObjectName(nextMuted ? "audioMuted" : "audioOn");
 	btn->style()->unpolish(btn);
 	btn->style()->polish(btn);
@@ -668,36 +775,15 @@ void StreamManagerDockWidget::triggerTransition()
 
 void StreamManagerDockWidget::pollBackendHud()
 {
-	if (!m_engine || !m_engine->isRunning()) return;
-	const QString base = m_engine->baseUrl();
+	if (!m_api || !m_api->isEngineReady()) return;
 
-	auto makeReq = [&](const QString &path) {
-		QNetworkRequest req(QUrl(base + path));
-		if (!m_engine->localApiToken().isEmpty()) {
-			req.setRawHeader("x-local-token", m_engine->localApiToken().toUtf8());
-		}
-		return req;
-	};
-
-	// First resolve channel login if unknown
-	if (m_channelLogin.isEmpty()) {
-		QNetworkReply *r = m_net->get(makeReq("/auth/status"));
-		connect(r, &QNetworkReply::finished, this, [this, r]() {
-			if (r->error() == QNetworkReply::NoError) {
-				const QJsonObject obj = QJsonDocument::fromJson(r->readAll()).object();
-				const QJsonObject user = obj.value("user").toObject();
-				const QString login = user.value("login").toString();
-				if (!login.isEmpty()) {
-					m_channelLogin = login;
-					pollBackendHud();
-				}
-			}
-			r->deleteLater();
-		});
+	const QString login = m_api->channelLogin();
+	if (login.isEmpty()) {
+		m_api->refreshChannelLogin();
 		return;
 	}
 
-	QNetworkReply *reply = m_net->get(makeReq("/hud/" + m_channelLogin));
+	QNetworkReply *reply = m_api->get(QStringLiteral("/hud/") + login);
 	connect(reply, &QNetworkReply::finished, this, [this, reply]() {
 		if (reply->error() == QNetworkReply::NoError) {
 			const QJsonObject obj = QJsonDocument::fromJson(reply->readAll()).object();
@@ -725,47 +811,116 @@ void StreamManagerDockWidget::pollBackendHud()
 	});
 }
 
+void StreamManagerDockWidget::searchTwitchCategories()
+{
+	const QString q = m_gameEdit->text().trimmed();
+	if (q.size() < 2) {
+		m_gameCompleter->complete();
+		return;
+	}
+	if (!m_api || !m_api->isEngineReady()) {
+		m_gameCompleter->complete();
+		return;
+	}
+
+	const QString encoded = QString::fromUtf8(QUrl::toPercentEncoding(q));
+	QNetworkReply *r = m_api->get(QStringLiteral("/hud/games/search?query=") + encoded);
+	connect(r, &QNetworkReply::finished, this, [this, r]() {
+		if (r->error() == QNetworkReply::NoError) {
+			const QJsonDocument doc = QJsonDocument::fromJson(r->readAll());
+			if (doc.isArray()) {
+				QStringList games;
+				for (const QJsonValue &v : doc.array()) {
+					const QString name = v.toObject().value(QStringLiteral("name")).toString().trimmed();
+					if (!name.isEmpty() && !games.contains(name)) {
+						games.push_back(name);
+					}
+				}
+				if (!games.isEmpty()) {
+					m_gameModel->setStringList(games);
+					if (m_gameEdit->hasFocus()) {
+						m_gameCompleter->complete();
+					}
+				}
+			}
+		}
+		r->deleteLater();
+	});
+}
+
+void StreamManagerDockWidget::loadYouTubeCategories()
+{
+	if (!m_api || !m_api->isEngineReady()) return;
+
+	QNetworkReply *r = m_api->get(QStringLiteral("/youtube/broadcast/info"));
+	connect(r, &QNetworkReply::finished, this, [this, r]() {
+		if (r->error() == QNetworkReply::NoError) {
+			const QJsonObject obj = QJsonDocument::fromJson(r->readAll()).object();
+			const QJsonArray cats = obj.value(QStringLiteral("categories")).toArray();
+			if (!cats.isEmpty() && !m_ytCategoriesLoaded) {
+				m_ytCategoryCombo->clear();
+				for (const QJsonValue &v : cats) {
+					const QJsonObject c = v.toObject();
+					const QString id = c.value(QStringLiteral("id")).toString();
+					const QString name = c.value(QStringLiteral("name")).toString();
+					if (!id.isEmpty() && !name.isEmpty()) {
+						m_ytCategoryCombo->addItem(QStringLiteral("YouTube: ") + name, id);
+					}
+				}
+				m_ytCategoriesLoaded = true;
+			}
+			const QString curCat = obj.value(QStringLiteral("categoryId")).toString();
+			if (!curCat.isEmpty()) {
+				const int idx = m_ytCategoryCombo->findData(curCat);
+				if (idx >= 0) m_ytCategoryCombo->setCurrentIndex(idx);
+			}
+		}
+		r->deleteLater();
+	});
+}
+
 void StreamManagerDockWidget::applyStreamMetadata()
 {
-	if (!m_engine || !m_engine->isRunning()) {
+	if (!m_api || !m_api->isEngineReady()) {
 		flashStatus("Motor local no disponible", true);
 		return;
 	}
 	const QString title = m_titleEdit->text().trimmed();
 	const QString game = m_gameEdit->text().trimmed();
-	if (title.isEmpty() && game.isEmpty()) {
+	const QString ytCatId = m_ytCategoryCombo ? m_ytCategoryCombo->currentData().toString() : QString();
+	if (title.isEmpty() && game.isEmpty() && ytCatId.isEmpty()) {
 		flashStatus("Introduce un título o categoría");
 		return;
 	}
 
-	const QString base = m_engine->baseUrl();
 	QJsonObject twBody;
-	if (!m_channelLogin.isEmpty()) twBody["channel"] = m_channelLogin;
+	const QString login = m_api->channelLogin();
+	if (!login.isEmpty()) twBody["channel"] = login;
 	if (!title.isEmpty()) twBody["title"] = title;
 	if (!game.isEmpty()) twBody["gameName"] = game;
 
 	auto sendPut = [&](const QString &path, const QJsonObject &body, bool trackResult) {
-		QNetworkRequest req(QUrl(base + path));
-		req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-		if (!m_engine->localApiToken().isEmpty()) {
-			req.setRawHeader("x-local-token", m_engine->localApiToken().toUtf8());
-		}
-		QNetworkReply *r = m_net->put(req, QJsonDocument(body).toJson(QJsonDocument::Compact));
+		QNetworkReply *r = m_api->putJson(path, body);
 		connect(r, &QNetworkReply::finished, this, [this, r, trackResult]() {
 			if (trackResult) {
 				if (r->error() == QNetworkReply::NoError) {
-					flashStatus("✓ Título y categoría actualizados");
+					flashStatus("Título y categoría guardados");
 				} else {
-					flashStatus("Conecta Twitch/YouTube en Configuración", true);
+					flashStatus("Conecta Twitch o YouTube en Configuración", true);
 				}
 			}
 			r->deleteLater();
 		});
 	};
 
-	sendPut("/hud/stream/info", twBody, true);
-	if (!title.isEmpty()) {
-		sendPut("/youtube/broadcast/info", QJsonObject{{"title", title}}, false);
+	if (!title.isEmpty() || !game.isEmpty()) {
+		sendPut(QStringLiteral("/hud/stream/info"), twBody, true);
+	}
+	QJsonObject ytBody;
+	if (!title.isEmpty()) ytBody["title"] = title;
+	if (!ytCatId.isEmpty()) ytBody["categoryId"] = ytCatId;
+	if (!ytBody.isEmpty()) {
+		sendPut(QStringLiteral("/youtube/broadcast/info"), ytBody, title.isEmpty() && game.isEmpty());
 	}
 }
 

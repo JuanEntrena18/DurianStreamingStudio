@@ -11,11 +11,84 @@
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
+#include <QMetaObject>
 #include <QStandardPaths>
 #include <QTimer>
 #include <QUuid>
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <dpapi.h>
+#endif
+
 namespace durian {
+
+namespace {
+constexpr const char *kDpapiPrefix = "dpapi:";
+} // namespace
+
+QString MultistreamManager::protectKeyForStorage(const QString &plainKey)
+{
+	if (plainKey.isEmpty()) {
+		return {};
+	}
+#ifdef _WIN32
+	const QByteArray utf8 = plainKey.toUtf8();
+	DATA_BLOB inBlob{};
+	inBlob.pbData = reinterpret_cast<BYTE *>(const_cast<char *>(utf8.constData()));
+	inBlob.cbData = static_cast<DWORD>(utf8.size());
+
+	DATA_BLOB outBlob{};
+	if (CryptProtectData(&inBlob, L"DurianMultistreamKey", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN,
+			     &outBlob)) {
+		const QByteArray encrypted(reinterpret_cast<const char *>(outBlob.pbData),
+					   static_cast<qsizetype>(outBlob.cbData));
+		LocalFree(outBlob.pbData);
+		return QString::fromLatin1(kDpapiPrefix) + QString::fromLatin1(encrypted.toBase64());
+	}
+#endif
+	return plainKey;
+}
+
+QString MultistreamManager::unprotectKeyFromStorage(const QString &storedKey, bool *wasPlaintextOut)
+{
+	if (wasPlaintextOut) {
+		*wasPlaintextOut = false;
+	}
+	if (storedKey.isEmpty()) {
+		return {};
+	}
+	const QString prefix = QString::fromLatin1(kDpapiPrefix);
+	if (!storedKey.startsWith(prefix)) {
+		if (wasPlaintextOut) {
+			*wasPlaintextOut = true;
+		}
+		return storedKey;
+	}
+#ifdef _WIN32
+	const QByteArray encrypted = QByteArray::fromBase64(storedKey.mid(prefix.size()).toLatin1());
+	if (encrypted.isEmpty()) {
+		return {};
+	}
+	DATA_BLOB inBlob{};
+	inBlob.pbData = reinterpret_cast<BYTE *>(const_cast<char *>(encrypted.constData()));
+	inBlob.cbData = static_cast<DWORD>(encrypted.size());
+
+	DATA_BLOB outBlob{};
+	if (CryptUnprotectData(&inBlob, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &outBlob)) {
+		const QString plain = QString::fromUtf8(reinterpret_cast<const char *>(outBlob.pbData),
+							static_cast<qsizetype>(outBlob.cbData));
+		SecureZeroMemory(outBlob.pbData, outBlob.cbData);
+		LocalFree(outBlob.pbData);
+		return plain;
+	}
+	blog(LOG_WARNING, "[durian-bridge] Failed to decrypt DPAPI multistream key; key will need to be re-entered.");
+	return {};
+#else
+	return storedKey.mid(prefix.size());
+#endif
+}
 
 MultistreamManager::MultistreamManager(QObject *parent) : QObject(parent)
 {
@@ -46,6 +119,7 @@ void MultistreamManager::loadConfig()
 		return;
 	}
 	m_targets.clear();
+	bool migratedPlaintextKeys = false;
 	for (const QJsonValue &v : doc.array()) {
 		if (!v.isObject()) {
 			continue;
@@ -56,11 +130,19 @@ void MultistreamManager::loadConfig()
 		t.name = o.value("name").toString("Destino RTMP");
 		t.platform = o.value("platform").toString("youtube");
 		t.server = o.value("server").toString();
-		t.key = o.value("key").toString();
+		bool wasPlain = false;
+		t.key = unprotectKeyFromStorage(o.value("key").toString(), &wasPlain);
+		if (wasPlain && !t.key.isEmpty()) {
+			migratedPlaintextKeys = true;
+		}
 		t.autoStart = o.value("autoStart").toBool(true);
 		if (!t.id.isEmpty() && !t.server.isEmpty()) {
 			m_targets.push_back(t);
 		}
+	}
+	if (migratedPlaintextKeys) {
+		blog(LOG_INFO, "[durian-bridge] Migrating plaintext multistream keys to DPAPI encrypted storage.");
+		saveConfig();
 	}
 }
 
@@ -73,7 +155,7 @@ void MultistreamManager::saveConfig() const
 		o["name"] = t.name;
 		o["platform"] = t.platform;
 		o["server"] = t.server;
-		o["key"] = t.key;
+		o["key"] = protectKeyForStorage(t.key);
 		o["autoStart"] = t.autoStart;
 		arr.push_back(o);
 	}
@@ -93,9 +175,33 @@ MultistreamTarget *MultistreamManager::findTarget(const QString &id)
 	return nullptr;
 }
 
+MultistreamTarget *MultistreamManager::findTargetByOutput(obs_output_t *output)
+{
+	if (!output) return nullptr;
+	for (MultistreamTarget &t : m_targets) {
+		if (t.output == output) {
+			return &t;
+		}
+	}
+	return nullptr;
+}
+
+void MultistreamManager::disconnectOutputSignals(obs_output_t *output)
+{
+	if (!output) return;
+	signal_handler_t *sh = obs_output_get_signal_handler(output);
+	if (!sh) return;
+	signal_handler_disconnect(sh, "starting", &MultistreamManager::onOutputStarting, this);
+	signal_handler_disconnect(sh, "start", &MultistreamManager::onOutputStart, this);
+	signal_handler_disconnect(sh, "stop", &MultistreamManager::onOutputStop, this);
+	signal_handler_disconnect(sh, "reconnect", &MultistreamManager::onOutputReconnect, this);
+	signal_handler_disconnect(sh, "reconnect_success", &MultistreamManager::onOutputReconnectSuccess, this);
+}
+
 void MultistreamManager::releaseTargetHandles(MultistreamTarget &target)
 {
 	if (target.output) {
+		disconnectOutputSignals(target.output);
 		if (obs_output_active(target.output)) {
 			obs_output_stop(target.output);
 		}
@@ -106,27 +212,129 @@ void MultistreamManager::releaseTargetHandles(MultistreamTarget &target)
 		obs_service_release(target.service);
 		target.service = nullptr;
 	}
+	target.starting = false;
 	target.active = false;
+	target.reconnecting = false;
+}
+
+void MultistreamManager::onOutputStarting(void *data, calldata_t *cd)
+{
+	auto *self = static_cast<MultistreamManager *>(data);
+	auto *out = static_cast<obs_output_t *>(calldata_ptr(cd, "output"));
+	if (!self || !out) return;
+	QMetaObject::invokeMethod(
+		self,
+		[self, out]() {
+			if (auto *t = self->findTargetByOutput(out)) {
+				t->starting = true;
+				t->active = false;
+				t->reconnecting = false;
+				emit self->targetsChanged();
+			}
+		},
+		Qt::QueuedConnection);
+}
+
+void MultistreamManager::onOutputStart(void *data, calldata_t *cd)
+{
+	auto *self = static_cast<MultistreamManager *>(data);
+	auto *out = static_cast<obs_output_t *>(calldata_ptr(cd, "output"));
+	if (!self || !out) return;
+	QMetaObject::invokeMethod(
+		self,
+		[self, out]() {
+			if (auto *t = self->findTargetByOutput(out)) {
+				t->starting = false;
+				t->active = true;
+				t->reconnecting = false;
+				t->lastError.clear();
+				blog(LOG_INFO, "[durian-bridge] Multistream '%s' connected and LIVE.",
+				     qPrintable(t->name));
+				emit self->targetsChanged();
+			}
+		},
+		Qt::QueuedConnection);
+}
+
+void MultistreamManager::onOutputStop(void *data, calldata_t *cd)
+{
+	auto *self = static_cast<MultistreamManager *>(data);
+	auto *out = static_cast<obs_output_t *>(calldata_ptr(cd, "output"));
+	const int code = static_cast<int>(calldata_int(cd, "code"));
+	const char *lastErr = out ? obs_output_get_last_error(out) : nullptr;
+	const QString errStr = (lastErr && *lastErr) ? QString::fromUtf8(lastErr) : QString();
+	if (!self || !out) return;
+	QMetaObject::invokeMethod(
+		self, [self, out, code, errStr]() { self->handleOutputStoppedOnMainThread(out, code, errStr); },
+		Qt::QueuedConnection);
+}
+
+void MultistreamManager::onOutputReconnect(void *data, calldata_t *cd)
+{
+	auto *self = static_cast<MultistreamManager *>(data);
+	auto *out = static_cast<obs_output_t *>(calldata_ptr(cd, "output"));
+	if (!self || !out) return;
+	QMetaObject::invokeMethod(
+		self,
+		[self, out]() {
+			if (auto *t = self->findTargetByOutput(out)) {
+				t->reconnecting = true;
+				emit self->targetsChanged();
+			}
+		},
+		Qt::QueuedConnection);
+}
+
+void MultistreamManager::onOutputReconnectSuccess(void *data, calldata_t *cd)
+{
+	auto *self = static_cast<MultistreamManager *>(data);
+	auto *out = static_cast<obs_output_t *>(calldata_ptr(cd, "output"));
+	if (!self || !out) return;
+	QMetaObject::invokeMethod(
+		self,
+		[self, out]() {
+			if (auto *t = self->findTargetByOutput(out)) {
+				t->reconnecting = false;
+				t->active = true;
+				t->lastError.clear();
+				emit self->targetsChanged();
+			}
+		},
+		Qt::QueuedConnection);
+}
+
+void MultistreamManager::handleOutputStoppedOnMainThread(obs_output_t *output, int code, const QString &errMsg)
+{
+	MultistreamTarget *t = findTargetByOutput(output);
+	if (!t) return;
+
+	if (code != OBS_OUTPUT_SUCCESS) {
+		if (!errMsg.isEmpty()) {
+			t->lastError = errMsg;
+		} else if (code == OBS_OUTPUT_INVALID_STREAM || code == OBS_OUTPUT_BAD_PATH) {
+			t->lastError = QStringLiteral("URL RTMP o Stream Key rechazada por el servidor");
+		} else if (code == OBS_OUTPUT_CONNECT_FAILED) {
+			t->lastError = QStringLiteral("No se pudo conectar al servidor RTMP");
+		} else if (code == OBS_OUTPUT_DISCONNECTED) {
+			t->lastError = QStringLiteral("Conexión RTMP interrumpida");
+		} else {
+			t->lastError = QStringLiteral("Emisión RTMP detenida (código %1)").arg(code);
+		}
+		blog(LOG_WARNING, "[durian-bridge] Multistream '%s' stopped (code=%d): %s", qPrintable(t->name), code,
+		     qPrintable(t->lastError));
+	}
+
+	releaseTargetHandles(*t);
+	emit targetsChanged();
 }
 
 QJsonArray MultistreamManager::statusJson()
 {
 	QJsonArray arr;
 	for (MultistreamTarget &t : m_targets) {
-		bool isLive = t.output && obs_output_active(t.output);
-		const bool reconnecting = t.output && obs_output_reconnecting(t.output);
-
-		// Capture asynchronous RTMP connection errors (invalid key, rejected handshake, dropped server)
-		if (t.output && t.active && !isLive && !reconnecting) {
-			const char *err = obs_output_get_last_error(t.output);
-			t.lastError = (err && *err)
-					      ? QString::fromUtf8(err)
-					      : QStringLiteral("Conexión RTMP cerrada (verifica la URL y la Stream Key)");
-			blog(LOG_WARNING, "[durian-bridge] Multistream '%s' stopped unexpectedly: %s",
-			     qPrintable(t.name), qPrintable(t.lastError));
-			releaseTargetHandles(t);
-			isLive = false;
-		}
+		const bool isLive = t.output && (t.active || obs_output_active(t.output));
+		const bool isStarting = t.output && t.starting && !isLive;
+		const bool reconnecting = t.output && (t.reconnecting || obs_output_reconnecting(t.output));
 
 		const int dropped = t.output ? obs_output_get_frames_dropped(t.output) : 0;
 		const qint64 bytes = t.output ? static_cast<qint64>(obs_output_get_total_bytes(t.output)) : 0;
@@ -138,6 +346,7 @@ QJsonArray MultistreamManager::statusJson()
 		o["server"] = t.server;
 		o["hasKey"] = !t.key.isEmpty();
 		o["autoStart"] = t.autoStart;
+		o["starting"] = isStarting;
 		o["active"] = isLive;
 		o["reconnecting"] = reconnecting;
 		o["droppedFrames"] = dropped;
@@ -186,6 +395,7 @@ bool MultistreamManager::upsertTarget(const QJsonObject &obj, QString *errorOut)
 	}
 
 	saveConfig();
+	emit targetsChanged();
 	return true;
 }
 
@@ -196,6 +406,7 @@ bool MultistreamManager::removeTarget(const QString &id)
 			releaseTargetHandles(m_targets[i]);
 			m_targets.removeAt(i);
 			saveConfig();
+			emit targetsChanged();
 			return true;
 		}
 	}
@@ -270,18 +481,31 @@ bool MultistreamManager::startTarget(const QString &id, QString *errorOut)
 	obs_output_set_audio_encoder(t->output, aEnc, 0);
 	obs_output_release(mainOut);
 
+	if (signal_handler_t *sh = obs_output_get_signal_handler(t->output)) {
+		signal_handler_connect(sh, "starting", &MultistreamManager::onOutputStarting, this);
+		signal_handler_connect(sh, "start", &MultistreamManager::onOutputStart, this);
+		signal_handler_connect(sh, "stop", &MultistreamManager::onOutputStop, this);
+		signal_handler_connect(sh, "reconnect", &MultistreamManager::onOutputReconnect, this);
+		signal_handler_connect(sh, "reconnect_success", &MultistreamManager::onOutputReconnectSuccess, this);
+	}
+
+	t->starting = true;
+	t->active = false;
+	t->reconnecting = false;
+	t->lastError.clear();
+
 	if (!obs_output_start(t->output)) {
 		const char *err = obs_output_get_last_error(t->output);
-		t->lastError = err ? QString::fromUtf8(err) : QStringLiteral("Fallo al iniciar salida RTMP secundaria");
+		t->lastError = (err && *err) ? QString::fromUtf8(err) : QStringLiteral("Fallo al iniciar salida RTMP secundaria");
 		releaseTargetHandles(*t);
 		if (errorOut) *errorOut = t->lastError;
+		emit targetsChanged();
 		return false;
 	}
 
-	t->active = true;
-	t->lastError.clear();
-	blog(LOG_INFO, "[durian-bridge] Multistream RTMP started (shared GPU encoder): %s -> %s",
+	blog(LOG_INFO, "[durian-bridge] Multistream RTMP starting (shared GPU encoder): %s -> %s",
 	     qPrintable(t->name), qPrintable(t->server));
+	emit targetsChanged();
 	return true;
 }
 
@@ -290,20 +514,30 @@ void MultistreamManager::stopTarget(const QString &id)
 	if (MultistreamTarget *t = findTarget(id)) {
 		releaseTargetHandles(*t);
 		blog(LOG_INFO, "[durian-bridge] Multistream RTMP stopped: %s", qPrintable(t->name));
+		emit targetsChanged();
 	}
 }
 
-void MultistreamManager::startAllTargets()
+QString MultistreamManager::startAllTargets()
 {
+	QString firstErr;
+	int started = 0;
 	for (MultistreamTarget &t : m_targets) {
-		if (!t.server.isEmpty() && !t.key.isEmpty() && !(t.output && obs_output_active(t.output))) {
-			QString err;
-			if (!startTarget(t.id, &err)) {
-				blog(LOG_WARNING, "[durian-bridge] Multistream '%s' start failed: %s",
-				     qPrintable(t.name), qPrintable(err));
+		if (t.output && (t.active || t.starting || obs_output_active(t.output))) {
+			continue;
+		}
+		QString err;
+		if (startTarget(t.id, &err)) {
+			++started;
+		} else {
+			blog(LOG_WARNING, "[durian-bridge] Multistream '%s' start failed: %s",
+			     qPrintable(t.name), qPrintable(err));
+			if (firstErr.isEmpty()) {
+				firstErr = err;
 			}
 		}
 	}
+	return started > 0 ? QString() : firstErr;
 }
 
 void MultistreamManager::startAutoTargets()
@@ -327,6 +561,7 @@ void MultistreamManager::stopAllTargets()
 	for (MultistreamTarget &t : m_targets) {
 		releaseTargetHandles(t);
 	}
+	emit targetsChanged();
 }
 
 } // namespace durian
