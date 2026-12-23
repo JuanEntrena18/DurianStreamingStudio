@@ -60,6 +60,7 @@ SocialMediaDockWidget::SocialMediaDockWidget(QWidget *parent)
 	: QWidget(parent),
 	  m_offscreen(social_media::kCanvasWidth, social_media::kCanvasHeight, QImage::Format_ARGB32_Premultiplied)
 {
+	Q_INIT_RESOURCE(resources);
 	setProperty("durianRoot", true);
 	setMinimumSize(290, 380);
 	setStyleSheet(ui::consoleBaseStyleSheet());

@@ -109,7 +109,7 @@ void sm_video_render(void *data, gs_effect_t *effect)
 	gs_blend_state_push();
 	gs_blend_function(GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
 
-	gs_effect_t *defEffect = effect ? effect : obs_get_base_effect(OBS_EFFECT_DEFAULT);
+	gs_effect_t *defEffect = obs_get_base_effect(OBS_EFFECT_DEFAULT);
 	gs_eparam_t *imageParam = gs_effect_get_param_by_name(defEffect, "image");
 	gs_effect_set_texture_srgb(imageParam, ctx->texture);
 	while (gs_effect_loop(defEffect, "Draw")) {
@@ -125,7 +125,7 @@ obs_source_info makeSourceInfo()
 	obs_source_info info{};
 	info.id = kSourceId;
 	info.type = OBS_SOURCE_TYPE_INPUT;
-	info.output_flags = OBS_SOURCE_VIDEO | OBS_SOURCE_SRGB;
+	info.output_flags = OBS_SOURCE_VIDEO | OBS_SOURCE_CUSTOM_DRAW | OBS_SOURCE_SRGB;
 	info.get_name = sm_get_name;
 	info.create = sm_create;
 	info.destroy = sm_destroy;
