@@ -575,24 +575,53 @@ bool StreamDeckBridge::generateAndImportProfile(QString *statusOut)
 		installElgatoPlugin(nullptr);
 	}
 
-	const QString appDataRoot = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-	const QString exportDir = QDir::cleanPath(QDir(appDataRoot).filePath(QStringLiteral("../DurianStreamingStudio/streamdeck")));
-	QDir().mkpath(exportDir);
+	// Auto-detect user's real Stream Deck Device.Model & Device.UUID from ProfilesV3 (or ProfilesV2)
+	QString detectedModel = QStringLiteral("20GAA9901");
+	QString detectedDeviceUuid;
+	const QString profilesV3Dir = QDir(elgatoBaseDir()).filePath(QStringLiteral("ProfilesV3"));
+	const QString profilesV2Dir = QDir(elgatoBaseDir()).filePath(QStringLiteral("ProfilesV2"));
+	const QString scanDir = QDir(profilesV3Dir).exists() ? profilesV3Dir : profilesV2Dir;
 
-	// Build a clean 5x3 Stream Deck profile JSON pre-populated with user's actual OBS scenes + audio meters + Durian actions
-	const QString profileUuid = QUuid::createUuid().toString(QUuid::WithoutBraces).toUpper();
-	const QString stagingRoot = QDir(exportDir).filePath(profileUuid + QStringLiteral(".sdProfile"));
-	const QString pageDir = QDir(stagingRoot).filePath(QStringLiteral("Profiles/DEFAULT"));
-	QDir().mkpath(pageDir);
+	if (QDir(scanDir).exists()) {
+		const QStringList dirs = QDir(scanDir).entryList({QStringLiteral("*.sdProfile")}, QDir::Dirs | QDir::NoDotAndDotDot);
+		for (const QString &d : dirs) {
+			QFile mf(QDir(scanDir).filePath(d + QStringLiteral("/manifest.json")));
+			if (!mf.open(QIODevice::ReadOnly)) continue;
+			const QJsonObject m = QJsonDocument::fromJson(mf.readAll()).object();
+			const QJsonObject dev = m.value("Device").toObject();
+			const QString model = dev.value("Model").toString();
+			const QString uuid = dev.value("UUID").toString();
+			if (!model.isEmpty()) detectedModel = model;
+			if (!uuid.isEmpty()) {
+				detectedDeviceUuid = uuid;
+				break;
+			}
+		}
+	}
+
+	// Deterministic profile UUID so re-running updates the same "Durian OBS Studio" profile cleanly
+	const QString profileUuidUpper = QStringLiteral("D041A000-0000-4000-8000-000000000001");
+	const QString pageUuidLower = QStringLiteral("d041a000-0000-4000-8000-000000000002");
+	const QString pageUuidUpper = pageUuidLower.toUpper();
+
+	const QJsonObject pluginMeta{
+		{"Name", QStringLiteral("Durian Streaming Studio")},
+		{"UUID", QString::fromLatin1(kPluginUuid)},
+		{"Version", QStringLiteral("1.0.0")},
+	};
 
 	QJsonObject actionsObj;
 	auto addKey = [&](int col, int row, const QString &uuid, const QString &name, const QJsonObject &settings) {
 		QJsonObject act;
+		act["ActionID"] = QUuid::createUuid().toString(QUuid::WithoutBraces).toLower();
+		act["LinkedTitle"] = true;
 		act["Name"] = name;
-		act["UUID"] = uuid;
+		act["Plugin"] = pluginMeta;
+		act["Resources"] = QJsonValue(QJsonValue::Null);
 		act["Settings"] = settings;
 		act["State"] = 0;
 		act["States"] = QJsonArray{QJsonObject{{"Title", name}}};
+		act["UUID"] = uuid;
 		actionsObj[QStringLiteral("%1,%2").arg(col).arg(row)] = act;
 	};
 
@@ -632,22 +661,64 @@ bool StreamDeckBridge::generateAndImportProfile(QString *statusOut)
 
 	QJsonObject pageManifest;
 	pageManifest["Controllers"] = QJsonArray{QJsonObject{{"Actions", actionsObj}, {"Type", "Keypad"}}};
-	{
-		QFile f(QDir(pageDir).filePath("manifest.json"));
-		if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-			f.write(QJsonDocument(pageManifest).toJson(QJsonDocument::Indented));
-		}
-	}
+	pageManifest["Icon"] = "";
+	pageManifest["Name"] = "";
 
 	QJsonObject rootManifest;
+	rootManifest["Device"] = QJsonObject{{"Model", detectedModel}, {"UUID", detectedDeviceUuid}};
 	rootManifest["Name"] = "Durian OBS Studio";
-	rootManifest["Device"] = QJsonObject{{"Model", "20GAA9901"}, {"UUID", ""}};
-	rootManifest["Pages"] = QJsonObject{{"Current", "DEFAULT"}, {"Default", "DEFAULT"}, {"Pages", QJsonArray{"DEFAULT"}}};
-	rootManifest["Version"] = "2.0";
+	rootManifest["Pages"] = QJsonObject{
+		{"Current", pageUuidLower},
+		{"Default", pageUuidLower},
+		{"Pages", QJsonArray{pageUuidLower}},
+	};
+	rootManifest["Version"] = "3.0";
+
+	auto writeProfileTree = [&](const QString &profileRoot) -> bool {
+		const QString imagesDir = QDir(profileRoot).filePath(QStringLiteral("Images"));
+		const QString pageDir = QDir(profileRoot).filePath(QStringLiteral("Profiles/%1").arg(pageUuidUpper));
+		const QString pageImagesDir = QDir(pageDir).filePath(QStringLiteral("Images"));
+		QDir().mkpath(imagesDir);
+		QDir().mkpath(pageImagesDir);
+
+		QFile pf(QDir(pageDir).filePath(QStringLiteral("manifest.json")));
+		if (!pf.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
+		pf.write(QJsonDocument(pageManifest).toJson(QJsonDocument::Compact));
+		pf.close();
+
+		QFile rf(QDir(profileRoot).filePath(QStringLiteral("manifest.json")));
+		if (!rf.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
+		rf.write(QJsonDocument(rootManifest).toJson(QJsonDocument::Compact));
+		rf.close();
+		return true;
+	};
+
+	// 1. Install directly into Elgato Stream Deck's ProfilesV3 folder if present (100% native v3.0 format!)
+	bool installedDirect = false;
+	if (QDir(profilesV3Dir).exists()) {
+		const QString directRoot = QDir(profilesV3Dir).filePath(profileUuidUpper + QStringLiteral(".sdProfile"));
+		installedDirect = writeProfileTree(directRoot);
+	}
+
+	// 2. Also export a valid .streamDeckProfile archive with package.json for backup/manual import
+	const QString appDataRoot = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+	const QString exportDir =
+		QDir::cleanPath(QDir(appDataRoot).filePath(QStringLiteral("../DurianStreamingStudio/streamdeck")));
+	QDir().mkpath(exportDir);
+
+	const QString stagingWrap = QDir(exportDir).filePath(QStringLiteral("_pkg"));
+	QDir(stagingWrap).removeRecursively();
+	const QString stagingProfile = QDir(stagingWrap).filePath(profileUuidUpper + QStringLiteral(".sdProfile"));
+	writeProfileTree(stagingProfile);
+
+	QJsonObject pkgMeta;
+	pkgMeta["DeviceModel"] = detectedModel;
+	pkgMeta["FormatVersion"] = 1;
+	pkgMeta["RequiredPlugins"] = QJsonArray{QString::fromLatin1(kPluginUuid)};
 	{
-		QFile f(QDir(stagingRoot).filePath("manifest.json"));
-		if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-			f.write(QJsonDocument(rootManifest).toJson(QJsonDocument::Indented));
+		QFile pkgF(QDir(stagingWrap).filePath(QStringLiteral("package.json")));
+		if (pkgF.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+			pkgF.write(QJsonDocument(pkgMeta).toJson(QJsonDocument::Compact));
 		}
 	}
 
@@ -659,19 +730,32 @@ bool StreamDeckBridge::generateAndImportProfile(QString *statusOut)
 	QProcess zip;
 	zip.start(QStringLiteral("powershell"),
 		  {QStringLiteral("-NoProfile"), QStringLiteral("-Command"),
-		   QStringLiteral("Compress-Archive -Path '%1' -DestinationPath '%2' -Force").arg(stagingRoot, tempZip)});
+		   QStringLiteral("Compress-Archive -Path '%1\\*' -DestinationPath '%2' -Force").arg(stagingWrap, tempZip)});
 	zip.waitForFinished(10000);
+	if (QFileInfo::exists(tempZip)) {
+		QFile::rename(tempZip, profileFile);
+	}
+	QDir(stagingWrap).removeRecursively();
 
-	if (QFileInfo::exists(tempZip) && QFile::rename(tempZip, profileFile)) {
-		QDir(stagingRoot).removeRecursively();
+	if (installedDirect) {
+		if (statusOut) {
+			*statusOut = QStringLiteral(
+				"✓ Perfil 'Durian OBS Studio' instalado en ProfilesV3 (reinicia Elgato Stream Deck para verlo con tus escenas y medidores)");
+		}
+		blog(LOG_INFO, "[durian-bridge] Installed ProfilesV3 Durian OBS profile (model=%s)",
+		     qPrintable(detectedModel));
+		return true;
+	}
+
+	if (QFileInfo::exists(profileFile)) {
 		QDesktopServices::openUrl(QUrl::fromLocalFile(profileFile));
 		if (statusOut) {
-			*statusOut = QStringLiteral("✓ Perfil 'DurianOBS.streamDeckProfile' generado y enviado a Elgato Stream Deck");
+			*statusOut = QStringLiteral("✓ Perfil 'DurianOBS.streamDeckProfile' generado y abierto en Stream Deck");
 		}
 		return true;
 	}
 
-	if (statusOut) *statusOut = QStringLiteral("No se pudo empaquetar DurianOBS.streamDeckProfile");
+	if (statusOut) *statusOut = QStringLiteral("No se pudo crear el perfil de Elgato Stream Deck");
 	return false;
 }
 

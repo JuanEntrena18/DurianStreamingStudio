@@ -27,15 +27,19 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QLinearGradient>
+#include <QMouseEvent>
 #include <QNetworkReply>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPushButton>
+#include <QResizeEvent>
 #include <QScrollArea>
 #include <QSettings>
 #include <QStackedWidget>
 #include <QTimer>
 #include <QUrl>
+#include <algorithm>
+#include <memory>
 #include <QVBoxLayout>
 
 namespace durian {
@@ -169,6 +173,126 @@ protected:
 		p.setFont(ui::uiFont(8, QFont::Medium));
 		p.drawText(stage.adjusted(0, 20, 0, 0), Qt::AlignCenter, "Escena activa · 1920×1080 transparente");
 	}
+};
+
+// Clickable, word-wrapping card for the Step 4 interactive docks map (never clips text!)
+class DockMapCard : public QFrame {
+public:
+	DockMapCard(const QString &title, const QString &desc, const QString &categoryTag,
+		    std::function<void()> onClick, QWidget *parent = nullptr)
+		: QFrame(parent),
+		  m_onClick(std::move(onClick))
+	{
+		setObjectName("dockMapCard");
+		setCursor(Qt::PointingHandCursor);
+		setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
+		setStyleSheet(
+			"QFrame#dockMapCard { background: #181A20; border: 1px solid #262933; border-radius: 7px; }"
+			"QFrame#dockMapCard:hover { background: #20232C; border-color: #D4A72C; }");
+
+		auto *lay = new QVBoxLayout(this);
+		lay->setContentsMargins(11, 9, 11, 9);
+		lay->setSpacing(4);
+
+		auto *topRow = new QHBoxLayout();
+		topRow->setSpacing(6);
+
+		auto *titleLbl = new QLabel(title, this);
+		titleLbl->setStyleSheet("color: #ECEEF2; font-size: 12px; font-weight: 700; background: transparent; border: none;");
+		titleLbl->setWordWrap(true);
+		topRow->addWidget(titleLbl, 1);
+
+		auto *catLbl = new QLabel(categoryTag, this);
+		catLbl->setStyleSheet(
+			"color: #D4A72C; background: rgba(212,167,44,24); border: 1px solid rgba(212,167,44,75); "
+			"border-radius: 4px; padding: 1px 6px; font-size: 10px; font-weight: 700;");
+		catLbl->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+		topRow->addWidget(catLbl, 0, Qt::AlignTop);
+		lay->addLayout(topRow);
+
+		auto *descLbl = new QLabel(desc, this);
+		descLbl->setStyleSheet("color: #8E94A3; font-size: 11px; background: transparent; border: none;");
+		descLbl->setWordWrap(true);
+		lay->addWidget(descLbl);
+	}
+
+protected:
+	void mouseReleaseEvent(QMouseEvent *event) override
+	{
+		if (event->button() == Qt::LeftButton && rect().contains(event->pos()) && m_onClick) {
+			m_onClick();
+		}
+		QFrame::mouseReleaseEvent(event);
+	}
+
+private:
+	std::function<void()> m_onClick;
+};
+
+// Responsive container that switches automatically between 2 columns and 1 column with zero clipping
+class ResponsiveDocksGrid : public QWidget {
+public:
+	explicit ResponsiveDocksGrid(QWidget *parent = nullptr) : QWidget(parent)
+	{
+		setProperty("durianRoot", true);
+		m_grid = new QGridLayout(this);
+		m_grid->setContentsMargins(0, 2, 6, 4);
+		m_grid->setSpacing(8);
+	}
+
+	void addCard(QWidget *card, const QString &category)
+	{
+		m_cards.push_back({card, category});
+		reflow();
+	}
+
+	void setFilterCategory(const QString &cat)
+	{
+		m_filter = cat;
+		reflow();
+	}
+
+protected:
+	void resizeEvent(QResizeEvent *event) override
+	{
+		QWidget::resizeEvent(event);
+		const int cols = (width() >= 470) ? 2 : 1;
+		if (cols != m_cols) {
+			m_cols = cols;
+			reflow();
+		}
+	}
+
+private:
+	struct CardEntry {
+		QWidget *widget = nullptr;
+		QString category;
+	};
+
+	void reflow()
+	{
+		while (m_grid->count() > 0) {
+			m_grid->takeAt(0);
+		}
+		m_grid->setColumnStretch(0, 1);
+		m_grid->setColumnStretch(1, m_cols > 1 ? 1 : 0);
+
+		int visIdx = 0;
+		for (const auto &c : m_cards) {
+			const bool show = m_filter.isEmpty() || c.category == m_filter;
+			c.widget->setVisible(show);
+			if (show) {
+				m_grid->addWidget(c.widget, visIdx / m_cols, visIdx % m_cols);
+				++visIdx;
+			}
+		}
+		m_grid->setRowStretch((visIdx + m_cols - 1) / m_cols + 1, 1);
+	}
+
+	QGridLayout *m_grid = nullptr;
+	QVector<CardEntry> m_cards;
+	QString m_filter;
+	int m_cols = 2;
 };
 
 } // namespace
@@ -828,67 +952,110 @@ QWidget *OnboardingDialog::buildStepDocksMap()
 	auto *page = new QWidget(this);
 	auto *lay = new QVBoxLayout(page);
 	lay->setContentsMargins(0, 0, 0, 0);
-	lay->setSpacing(10);
+	lay->setSpacing(8);
 
 	auto *title = new QLabel("Dónde está cada herramienta en Durian OBS", page);
 	title->setObjectName("stepTitle");
 	lay->addWidget(title);
 
 	auto *lead = new QLabel(
-		"Todos los paneles viven en el menú Paneles de OBS. Haz clic en cualquiera para mostrarlo ahora mismo y ver dónde está.",
+		"Todos los paneles viven en el menú Paneles de OBS. Haz clic en cualquier tarjeta para abrirlo ahora mismo en tu consola.",
 		page);
 	lead->setObjectName("stepLead");
 	lead->setWordWrap(true);
 	lay->addWidget(lead);
+
+	// Category filter bar
+	auto *filterRow = new QHBoxLayout();
+	filterRow->setSpacing(6);
+	auto *gridHost = new ResponsiveDocksGrid();
+
+	struct FilterDef {
+		const char *label;
+		const char *cat;
+	};
+	static constexpr FilterDef kFilters[] = {
+		{"Todos (14)", ""},
+		{"Emisión", "Emisión"},
+		{"Interacción", "Interacción"},
+		{"Creativo", "Creativo"},
+		{"Sistema", "Sistema"},
+	};
+
+	auto filterBtns = std::make_shared<QVector<QPushButton *>>();
+	for (int i = 0; i < 5; ++i) {
+		auto *fb = new QPushButton(QString::fromUtf8(kFilters[i].label), page);
+		fb->setCheckable(true);
+		fb->setChecked(i == 0);
+		fb->setObjectName(i == 0 ? "btnAccent" : "btnQuiet");
+		fb->setCursor(Qt::PointingHandCursor);
+		const QString cat = QString::fromUtf8(kFilters[i].cat);
+		connect(fb, &QPushButton::clicked, this, [gridHost, filterBtns, fb, cat]() {
+			for (QPushButton *b : *filterBtns) {
+				b->setChecked(b == fb);
+				ui::setWidgetRole(b, b == fb ? QStringLiteral("btnAccent") : QStringLiteral("btnQuiet"));
+			}
+			gridHost->setFilterCategory(cat);
+		});
+		filterBtns->push_back(fb);
+		filterRow->addWidget(fb);
+	}
+	filterRow->addStretch(1);
+	lay->addLayout(filterRow);
 
 	auto *scroll = new QScrollArea(page);
 	scroll->setWidgetResizable(true);
 	scroll->setFrameShape(QFrame::NoFrame);
 	scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 
-	auto *gridHost = new QWidget(scroll);
-	gridHost->setProperty("durianRoot", true);
-	auto *grid = new QGridLayout(gridHost);
-	grid->setContentsMargins(0, 2, 4, 2);
-	grid->setSpacing(8);
-
 	struct DockEntry {
 		const char *id;
 		const char *title;
 		const char *desc;
+		const char *category;
 	};
 	static constexpr DockEntry kDocks[] = {
-		{"durian_dock_dashboard", "Gestor del Stream + Ducking", "Título, juego Twitch/YT, escenas y Audio Ducking en 1 clic."},
-		{"durian_dock_chat", "Chat Multistream", "Lee y responde a Twitch y YouTube desde un mismo chat."},
-		{"durian_dock_activity", "Feed de Actividad", "Historial en vivo de follows, subs, bits y Super Chats."},
-		{"durian_dock_quickactions", "Acciones Rápidas", "Consola tipo Stream Deck con bancos de directo, chat y escenas."},
-		{"durian_dock_commands", "Comandos (!)", "Crea comandos personalizados con variables y cooldowns."},
-		{"durian_dock_multistream", "Multistream + Vertical 9:16", "Emite a YouTube, Kick, TikTok Live y Shorts (1080×1920)."},
-		{"durian_dock_overlays", "Game Overlays (+130)", "Galería visual de overlays 16:9 y 9:16 en 1 clic."},
-		{"durian_dock_spark", "Durian Spark AI", "Genera overlays HTML/CSS/JS por prompt con Ollama o BYOK."},
-		{"durian_dock_streamdeck", "Elgato Stream Deck", "Plugin + perfil automático en 1 clic y medidores VU en vivo."},
-		{"durian_dock_screendraw", "Screen Draw (GPU)", "Dibuja y anota en vivo sobre tu directo (modo láser y ESC)."},
-		{"durian_dock_giveaway", "Sorteos", "Organiza sorteos con palabra clave directo desde el chat."},
-		{"durian_dock_prediction", "Predicciones", "Crea encuestas con puntos de canal para tu audiencia."},
-		{"durian_dock_kpi", "Estadísticas", "Gráficos nativos de audiencia, retención e ingresos estimados."},
-		{"durian_dock_config", "Configuración", "Cuentas OAuth, motor local, tema y actualizaciones."},
+		{"durian_dock_dashboard", "Gestor del Stream + Ducking",
+		 "Título, categoría Twitch/YouTube, escenas y Audio Ducking en 1 clic.", "Emisión"},
+		{"durian_dock_multistream", "Multistream + Vertical 9:16",
+		 "Emite a YouTube, Kick, TikTok Live y Shorts en 1080×1920 nativo.", "Emisión"},
+		{"durian_dock_quickactions", "Acciones Rápidas",
+		 "Consola tipo Stream Deck con bancos de directo, chat y escenas.", "Emisión"},
+		{"durian_dock_streamdeck", "Elgato Stream Deck",
+		 "Plugin + perfil automático en 1 clic y medidores VU en vivo.", "Emisión"},
+		{"durian_dock_chat", "Chat Multistream",
+		 "Lee y responde a Twitch y YouTube desde un mismo chat.", "Interacción"},
+		{"durian_dock_activity", "Feed de Actividad",
+		 "Historial en vivo de follows, subs, bits, raids y Super Chats.", "Interacción"},
+		{"durian_dock_commands", "Comandos (!)",
+		 "Comandos personalizados con variables dinámicas y cooldowns.", "Interacción"},
+		{"durian_dock_giveaway", "Sorteos",
+		 "Organiza sorteos con palabra clave directo desde el chat.", "Interacción"},
+		{"durian_dock_prediction", "Predicciones",
+		 "Crea encuestas con puntos de canal para tu audiencia.", "Interacción"},
+		{"durian_dock_spark", "Durian Spark AI",
+		 "Genera overlays HTML/CSS/JS por prompt con Ollama local o BYOK.", "Creativo"},
+		{"durian_dock_overlays", "Game Overlays (+130)",
+		 "Galería visual de overlays 16:9 y 9:16 con inyección en 1 clic.", "Creativo"},
+		{"durian_dock_screendraw", "Screen Draw (GPU)",
+		 "Dibuja y anota en vivo sobre tu directo (modo láser y ESC).", "Creativo"},
+		{"durian_dock_kpi", "Estadísticas",
+		 "Gráficos nativos de audiencia, retención e ingresos estimados.", "Sistema"},
+		{"durian_dock_config", "Configuración",
+		 "Cuentas Twitch/YouTube, motor local, tema y actualizaciones.", "Sistema"},
 	};
 
-	int idx = 0;
 	for (const auto &d : kDocks) {
-		auto *tile = new QPushButton(gridHost);
-		tile->setObjectName("dockTile");
-		tile->setCursor(Qt::PointingHandCursor);
-		tile->setText(QString("%1\n%2").arg(QString::fromUtf8(d.title), QString::fromUtf8(d.desc)));
-		tile->setMinimumHeight(54);
-		connect(tile, &QPushButton::clicked, this, [this, id = QString::fromUtf8(d.id), name = QString::fromUtf8(d.title)]() {
-			if (m_callbacks.onRevealDock) {
-				m_callbacks.onRevealDock(id);
-				flashFeedback(QString("Panel '%1' mostrado en OBS").arg(name));
-			}
-		});
-		grid->addWidget(tile, idx / 2, idx % 2);
-		++idx;
+		auto *card = new DockMapCard(
+			QString::fromUtf8(d.title), QString::fromUtf8(d.desc), QString::fromUtf8(d.category),
+			[this, id = QString::fromUtf8(d.id), name = QString::fromUtf8(d.title)]() {
+				if (m_callbacks.onRevealDock) {
+					m_callbacks.onRevealDock(id);
+					flashFeedback(QString("Panel '%1' mostrado en OBS").arg(name));
+				}
+			},
+			gridHost);
+		gridHost->addCard(card, QString::fromUtf8(d.category));
 	}
 
 	scroll->setWidget(gridHost);
@@ -1269,5 +1436,125 @@ void OnboardingDialog::flashFeedback(const QString &msg, bool isAlert)
 	m_feedbackLabel->show();
 	m_feedbackTimer->start(3200);
 }
+
+// Clickable, word-wrapping card for the Step 4 interactive docks map (never clips text!)
+class DockMapCard : public QFrame {
+public:
+	DockMapCard(const QString &title, const QString &desc, const QString &categoryTag,
+		    std::function<void()> onClick, QWidget *parent = nullptr)
+		: QFrame(parent),
+		  m_onClick(std::move(onClick))
+	{
+		setObjectName("dockMapCard");
+		setCursor(Qt::PointingHandCursor);
+		setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
+		setStyleSheet(
+			"QFrame#dockMapCard { background: #181A20; border: 1px solid #262933; border-radius: 7px; }"
+			"QFrame#dockMapCard:hover { background: #20232C; border-color: #D4A72C; }");
+
+		auto *lay = new QVBoxLayout(this);
+		lay->setContentsMargins(11, 9, 11, 9);
+		lay->setSpacing(4);
+
+		auto *topRow = new QHBoxLayout();
+		topRow->setSpacing(6);
+
+		auto *titleLbl = new QLabel(title, this);
+		titleLbl->setStyleSheet("color: #ECEEF2; font-size: 12px; font-weight: 700; background: transparent; border: none;");
+		titleLbl->setWordWrap(true);
+		topRow->addWidget(titleLbl, 1);
+
+		auto *catLbl = new QLabel(categoryTag, this);
+		catLbl->setStyleSheet(
+			"color: #D4A72C; background: rgba(212,167,44,24); border: 1px solid rgba(212,167,44,75); "
+			"border-radius: 4px; padding: 1px 6px; font-size: 10px; font-weight: 700;");
+		catLbl->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+		topRow->addWidget(catLbl, 0, Qt::AlignTop);
+		lay->addLayout(topRow);
+
+		auto *descLbl = new QLabel(desc, this);
+		descLbl->setStyleSheet("color: #8E94A3; font-size: 11px; background: transparent; border: none;");
+		descLbl->setWordWrap(true);
+		lay->addWidget(descLbl);
+	}
+
+protected:
+	void mouseReleaseEvent(QMouseEvent *event) override
+	{
+		if (event->button() == Qt::LeftButton && rect().contains(event->pos()) && m_onClick) {
+			m_onClick();
+		}
+		QFrame::mouseReleaseEvent(event);
+	}
+
+private:
+	std::function<void()> m_onClick;
+};
+
+// Responsive container that switches automatically between 2 columns and 1 column with zero clipping
+class ResponsiveDocksGrid : public QWidget {
+public:
+	explicit ResponsiveDocksGrid(QWidget *parent = nullptr) : QWidget(parent)
+	{
+		setProperty("durianRoot", true);
+		m_grid = new QGridLayout(this);
+		m_grid->setContentsMargins(0, 2, 6, 4);
+		m_grid->setSpacing(8);
+	}
+
+	void addCard(QWidget *card, const QString &category)
+	{
+		m_cards.push_back({card, category});
+		reflow();
+	}
+
+	void setFilterCategory(const QString &cat)
+	{
+		m_filter = cat;
+		reflow();
+	}
+
+protected:
+	void resizeEvent(QResizeEvent *event) override
+	{
+		QWidget::resizeEvent(event);
+		const int cols = (width() >= 470) ? 2 : 1;
+		if (cols != m_cols) {
+			m_cols = cols;
+			reflow();
+		}
+	}
+
+private:
+	struct CardEntry {
+		QWidget *widget = nullptr;
+		QString category;
+	};
+
+	void reflow()
+	{
+		while (m_grid->count() > 0) {
+			m_grid->takeAt(0);
+		}
+		m_grid->setColumnStretch(0, 1);
+		m_grid->setColumnStretch(1, m_cols > 1 ? 1 : 0);
+
+		int visIdx = 0;
+		for (const auto &c : m_cards) {
+			const bool show = m_filter.isEmpty() || c.category == m_filter;
+			c.widget->setVisible(show);
+			if (show) {
+				m_grid->addWidget(c.widget, visIdx / m_cols, visIdx % m_cols);
+				++visIdx;
+			}
+		}
+		m_grid->setRowStretch((visIdx + m_cols - 1) / m_cols + 1, 1);
+	}
+
+	QGridLayout *m_grid = nullptr;
+	QVector<CardEntry> m_cards;
+	QString m_filter;
+	int m_cols = 2;
+};
 
 } // namespace durian
