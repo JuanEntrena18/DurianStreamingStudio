@@ -18,6 +18,7 @@ namespace durian {
 class DockManager;
 class EngineManager;
 class MultistreamManager;
+class StreamDeckBridge;
 class VibeFrameTap;
 
 class SceneInjector : public QObject {
@@ -25,7 +26,7 @@ class SceneInjector : public QObject {
 
 public:
 	explicit SceneInjector(EngineManager *engine, MultistreamManager *multistream, VibeFrameTap *vibeTap,
-			       DockManager *docks, QObject *parent = nullptr);
+			       DockManager *docks, StreamDeckBridge *streamDeck = nullptr, QObject *parent = nullptr);
 	~SceneInjector() override;
 
 	bool start(uint16_t port = 4466);
@@ -55,6 +56,7 @@ private:
 	MultistreamManager *m_multistream = nullptr;
 	VibeFrameTap *m_vibeTap = nullptr;
 	DockManager *m_docks = nullptr;
+	StreamDeckBridge *m_streamDeck = nullptr;
 	QTcpServer *m_server = nullptr;
 	QHash<QTcpSocket *, QByteArray> m_buffers;
 	uint16_t m_port = 4466;

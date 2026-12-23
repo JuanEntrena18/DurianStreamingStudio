@@ -1,105 +1,117 @@
 <p align="center">
-  <img src="docs/images/durian-logo.png" alt="Durian Streaming Studio Logo" width="160" />
+  <img src="docs/images/durian-logo.png" alt="Durian Streaming Studio Logo" width="152" />
 </p>
 
 <h1 align="center">Durian Streaming Studio</h1>
 
 <p align="center">
-  <strong>Estudio de streaming nativo, local-first y open-source construido sobre OBS Studio (C++ / Qt 6 / libobs)</strong>
+  <strong>Estudio de streaming nativo, local-first y open-source sobre OBS Studio 33 (C++ / Qt 6 / libobs)</strong>
 </p>
 
 <p align="center">
   <a href="COPYING"><img src="https://img.shields.io/badge/License-GPL--2.0--or--later-22c55e?style=flat-square" alt="License: GPL-2.0-or-later" /></a>
-  <img src="https://img.shields.io/badge/Engine-OBS%20Studio%2033%20%2B%20Qt%206-7c3aed?style=flat-square" alt="OBS Studio 33 + Qt 6" />
-  <img src="https://img.shields.io/badge/Platform-Windows%20x64-0ea5e9?style=flat-square" alt="Windows x64" />
-  <img src="https://img.shields.io/badge/Privacy-100%25%20Local--First-f59e0b?style=flat-square" alt="100% Local-First" />
+  <img src="https://img.shields.io/badge/Engine-OBS%20Studio%2033%20%2B%20Qt%206-D4A72C?style=flat-square" alt="OBS Studio 33 + Qt 6" />
+  <img src="https://img.shields.io/badge/Native%20Docks-15%20Qt%206%20(0%20CEF)-2EB67D?style=flat-square" alt="15 Native Qt 6 Docks" />
+  <img src="https://img.shields.io/badge/Platform-Windows%20x64-4EA1F3?style=flat-square" alt="Windows x64" />
+  <img src="https://img.shields.io/badge/Privacy-100%25%20Local--First-8E94A3?style=flat-square" alt="100% Local-First" />
 </p>
 
 ---
 
 ## ¿Qué es Durian Streaming Studio?
 
-**Durian Streaming Studio** es un fork nativo y de código abierto de [OBS Studio](https://obsproject.com/) que integra directamente en **C++ / Qt 6 / `libobs`** las herramientas modernas que un streamer necesita en directo —sin suscripciones en la nube, sin depender de servicios externos y con el mínimo consumo de CPU/GPU:
+**Durian Streaming Studio** es un fork open-source de [OBS Studio](https://obsproject.com/) diseñado como una **consola de broadcast completa en C++ / Qt 6 / `libobs`**. Reúne en una sola aplicación ligera todas las herramientas modernas para emitir en Twitch, YouTube Live, TikTok Live y Kick — **sin suscripciones, sin depender de servicios en la nube y con 0 docks CEF al arrancar**.
 
-- **100% Local-First:** Tus tokens (cifrados con AES-256-GCM en el motor y Stream Keys RTMP cifradas con DPAPI en Windows), escenas, configuraciones, historial y estadísticas viven exclusivamente en tu máquina.
-- **11 Docks 100% Nativos en Qt 6 (0 docks CEF al arrancar):** Gestor del Stream, Chat Multistream, Feed de Actividad (TW + YT), Acciones Rápidas, Multistream RTMP con encoder GPU compartido, Estadísticas visuales interactivas, Sorteos, Predicciones, Catálogo de +57 Game Overlays, Vibe Daemons, Configuración y Chat Transparente sobre juegos con click-through Win32 y atajos configurables en OBS.
-- **Ecosistema de Overlays integrado:** Más de **57 overlays** listos para usar con inyección en **1 clic** directamente como `Browser Source` en `libobs`.
-- **Migración sin fricción desde OBS Studio:** Importador integrado de escenas y perfiles existentes (compatible con modo portable y respaldo seguro) sin sobrescribir tu instalación original de OBS.
-
----
-
-## Galería del Proyecto
-
-> **Cómo añadir tus capturas:** guarda las imágenes en [`docs/images/`](docs/images/README.md) con los nombres indicados y descomenta el bloque correspondiente abajo.
-
-<!--
-### Interfaz principal (Tema Durian Obsidian)
-![Durian Streaming Studio - Interfaz principal](docs/images/studio-main.png)
-
-### Chat Transparente nativo Qt 6 sobre juegos (3 estilos + Click-Through Win32)
-![Chat Transparente nativo Qt 6](docs/images/transparent-chat.png)
-
-### Paneles nativos Qt 6: Acciones Rápidas, Feed de Actividad y Multistream RTMP
-![Paneles nativos Qt 6](docs/images/native-docks.png)
-
-### +57 Overlays con inyección en 1 clic y Estadísticas / KPIs
-| Overlays | Estadísticas y KPIs |
-| --- | --- |
-| ![Overlays](docs/images/overlays-gallery.png) | ![KPIs](docs/images/analytics-kpis.png) |
--->
+### Novedades destacadas
+- **Durian Spark AI (Local / BYOK):** Genera overlays interactivos HTML/CSS/JS por prompt conectados en vivo a tus eventos de chat, subs, alertas y Vibe Daemons. Funciona gratis en local con **Ollama** o con tu propia API Key (**OpenAI, Google Gemini, OpenRouter, Anthropic Claude o endpoint personalizado**) cifrada con **Windows DPAPI**, con refinado iterativo, editor de código integrado e inyección/recarga en 1 clic en OBS.
+- **Lienzo Vertical 9:16 nativo (`obs_canvas_t`):** Emite en **TikTok Live** y **YouTube Shorts** (`1080×1920`) al mismo tiempo que tu directo horizontal `16:9`, sin plugins externos. Incluye 3 modos de encuadre en vivo (*Centro Zoom*, *Completo Bandas* y *Dividido: Cam 40% + Juego 60%*) y encoder H.264 vertical compartido (NVENC / AMF / QSV / x264).
+- **Screen Draw nativo GPU (`durian_screen_draw`):** Dibuja y anota en vivo sobre tu directo subiendo trazos directo a textura GPU `GS_BGRA` (0 archivos temporales, 0 CEF). Incluye lápiz, marcador, flecha, caja, círculo, modo láser (5s), pizarra 16:9 en el dock y modo pantalla completa (`ESC` para salir).
+- **Audio Ducking en 1 clic:** Crea y ajusta en caliente un filtro `compressor_filter` con sidechain de tu micrófono sobre el audio de escritorio (presets *Suave*, *Estándar* y *Fuerte*).
+- **Chat Transparente + Gestor de Voces TTS:** Ventana transparente per-pixel sobre juegos con modo *Click-Through* (`Ctrl+Shift+T`), catálogo de **10 voces neuronales Piper** instalables en 1 clic (ES-ES, ES-MX, ES-AR, EN-US, FR, DE), importación de modelos **`.onnx` propios** y selección de todas las voces **Windows SAPI5**.
+- **Integración nativa con Elgato Stream Deck:** Instalación en 1 clic del plugin de Durian OBS (`com.cyberhautecouture.durian.sdPlugin`), generación e importación automática de `.streamDeckProfile` con tus escenas y fuentes de audio reales, medidores VU en tiempo real (`obs_volmeter_t`) en teclas y diales (Stream Deck+) y activación en 1 clic de `obs-websocket`.
+- **Tutorial interactivo de primer arranque:** Guía paso a paso con conexión Twitch (*Device Code*), YouTube (*OAuth 2.0* / *API Key*), inyección del **Durian Overlay** en 1 clic, mapa interactivo que abre cada panel en OBS e importador seguro de escenas/perfiles desde OBS Studio.
 
 ---
 
-## Arquitectura y Módulos
+## Arquitectura: 15 Paneles 100% Nativos en Qt 6
 
-El núcleo diferencial de Durian Streaming Studio reside en el módulo de primera clase [`plugins/durian-bridge/`](plugins/durian-bridge/), acoplado a `libobs` y al motor local (`durian-engine`):
+Toda la funcionalidad propia vive aislada en [`plugins/durian-bridge/`](plugins/durian-bridge/), compartiendo una única conexión HTTP/SSE (`DurianApiClient`), un sistema visual unificado **Broadcast Console** (`durian-ui-kit` + tema [`Yami_DurianObsidian.ovt`](frontend/data/themes/Yami_DurianObsidian.ovt)) y el motor local `durian-engine`.
 
-### Módulos 100% Nativos (C++ / Qt 6 / `libobs` — 0 docks CEF)
-| Módulo | Descripción |
+| Módulo nativo | Qué hace |
 | --- | --- |
-| **Chat Transparente Nativo + Gestor TTS** | Ventana transparente per-pixel (`WA_TranslucentBackground` + `QPainter`) con barra de control cómoda, 3 estilos, modo Click-Through Win32 (`Ctrl+Shift+T`) y **Gestor de Voces TTS** (catálogo de 10 voces **Piper Neural** en 1 clic, importación de modelos `.onnx` propios y voces **Windows SAPI5**). |
-| **Durian: Gestor del Stream + Audio Ducking** | Centro de realización nativo con eventos `libobs`, tally ON AIR, telemetría, control de audio rápido, **Audio Ducking en 1 clic** (sidechain automático con 3 presets: Suave / Estándar / Fuerte), escenas y título + autocompletado de juegos/categorías Twitch y YouTube. |
-| **Durian: Chat Multistream** | Chat unificado Twitch + YouTube en Qt 6 (`QListView` Model/View) con filtros, buscador, resaltado de Super Chats/menciones, moderación rápida en menú contextual y barra de envío. |
-| **Durian: Comandos** | Gestor nativo de comandos personalizados (`!`) para Twitch y YouTube con variables dinámicas (`{user}`, `{game}`, `{uptime}`, `{viewers}`, `{count}`, `{random}`), alias, cooldowns, filtro Solo Mods e importación/exportación JSON. |
-| **Durian: Acciones Rápidas** | Consola táctil estilo Stream Deck (`QPainter` con bancos *Todos / Directo / Chat / Escenas*), iconos vectoriales `Qt6::Svg`, grabación, Replay Buffer y moderación rápida. |
-| **Durian: Feed de Actividad (TW + YT)** | Feed unificado en tiempo real (`QAbstractListModel` + proxy) con filtros por plataforma/evento y simulador integrado. |
-| **Durian: Multistream RTMP + Vertical 9:16** | Emisión simultánea a múltiples destinos (YouTube, Twitch, Kick, **TikTok Live 9:16**, **YouTube Shorts 9:16**) con **Lienzo Vertical 1080×1920 nativo (`obs_canvas_t`)**, 3 modos de encuadre (*Centro Zoom*, *Completo Bandas*, *Dividido Cam + Juego*), encoder H.264 compartido y claves RTMP cifradas con DPAPI. |
-| **Durian: Spark AI (Local / BYOK)** | Generador nativo de overlays HTML/CSS/JS por prompt conectados en vivo a los eventos SSE de Durian (chat, subs, alertas, Vibe Daemons), usando **Ollama local gratis** o **BYOK** (OpenAI, Gemini, OpenRouter, Claude, Custom con cifrado DPAPI) e inyección/recarga en 1 clic en OBS. |
-| **Durian: Screen Draw (GPU)** | Dibujo y anotación en vivo sobre el directo mediante fuente nativa GPU `durian_screen_draw` (`GS_BGRA` sin latencia ni archivos temporales): lápiz, marcador, flecha, caja, círculo, modo láser (5s), pantalla completa (`ESC`) y atajos configurables en OBS. |
-| **Durian: Estadísticas** | Panel visual nativo con tarjetas de tendencia, gráficos Donut y curva de audiencia con animaciones suaves y tooltips interactivos (`QPainter` + `QPropertyAnimation`). |
-| **Durian: Game Overlays (+130)** | Galería visual nativa con mini-previews (`QPainter`), filtros por pack/tipo/orientación e inyección de `browser_source` en **1 clic** (`1920×1080` / `1080×1920`) directamente en la escena activa de `libobs`. |
-| **Durian: Sorteos & Predicciones** | Sorteos por palabra clave (`!sorteo`) con selector aleatorio y predicciones binarias (`!1` / `!2`) con barra porcentual en vivo sobre el stream SSE compartido. |
-| **Durian: Vibe Daemons (`VibeFrameTap`)** | Captura de baja latencia (`160×90 @ 2 FPS`) directa sobre `obs_get_video()` con medidor nativo en tiempo real de luminancia y delta de movimiento. |
-| **Durian: Configuración & Tutorial Interactivo** | Asistente interactivo de primer arranque (Twitch Device Code, YouTube OAuth/API Key, inyección del Overlay de Durian en 1 clic, mapa de paneles y donaciones), importador de OBS, diagnóstico del motor local y actualizaciones en GitHub Releases. |
+| **Chat Transparente + Gestor TTS** | Overlay transparente per-pixel sobre juegos (`WA_TranslucentBackground` + `QPainter`), 3 estilos (*Solo Texto Pro*, *Tarjetas Cristal*, *Compacto*), modo juego click-through y motor TTS sin bloqueos (Piper local directo + catálogo + `.onnx` propios + Windows SAPI5). |
+| **Durian: Gestor del Stream** | Tally `ON AIR`, telemetría en vivo (FPS, bitrate, frames perdidos, viewers), escenas, controles rápidos de Mic/Escritorio, **Audio Ducking en 1 clic** y edición de título + autocompletado de juegos/categorías de Twitch y YouTube. |
+| **Durian: Spark AI (Local / BYOK)** | Generador de overlays HTML/CSS/JS por prompt con skill de diseño broadcast embebida, soporte Ollama local (autodetección de modelos) y BYOK cifrado con DPAPI, biblioteca local, editor de código y recarga en vivo en OBS. |
+| **Durian: Multistream RTMP + 9:16** | Emisión simultánea a YouTube, Twitch, Kick, TikTok Live (9:16), YouTube Shorts (9:16) o RTMP personalizado. Comparte encoder GPU en 16:9, usa lienzo nativo `obs_canvas_t` en 9:16 y cifra todas las Stream Keys con **Windows DPAPI**. |
+| **Durian: Screen Draw (GPU)** | Fuente GPU `durian_screen_draw` para anotar en tiempo real sobre la escena activa desde el dock o en pantalla completa transparente, con atajos configurables en OBS. |
+| **Durian: Stream Deck** | Integración plug-and-play con Elgato Stream Deck: instalador del plugin en 1 clic, perfil `.streamDeckProfile` autogenerado con tus escenas/audio, medidores VU en vivo (`obs_volmeter_t`) en botones y diales, y configuración rápida de `obs-websocket`. |
+| **Durian: Chat Multistream** | Chat unificado Twitch + YouTube (`QListView` Model/View) con filtros por plataforma, búsqueda, Super Chats destacados, menú contextual de moderación y barra de envío. |
+| **Durian: Comandos** | Gestor CRUD de comandos personalizados (`!`) para Twitch y YouTube con variables dinámicas (`{user}`, `{game}`, `{uptime}`, `{viewers}`, `{count}`, `{random:1-100}`), alias, cooldowns, restricción *Solo mods*, prueba rápida e importación/exportación JSON. |
+| **Durian: Acciones Rápidas** | Consola táctil estilo Stream Deck (`QPainter`) con bancos (*Todos / Directo / Chat / Escenas*), iconos vectoriales `Qt6::Svg`, control de emisión, grabación, Replay Buffer y moderación rápida. |
+| **Durian: Game Overlays (+130)** | Galería visual con mini-previews (`QPainter`), filtros por pack, tipo y orientación, e inyección de `browser_source` en 1 clic (`1920×1080` o `1080×1920` automático). |
+| **Durian: Feed de Actividad** | Historial unificado en tiempo real de follows, suscripciones, regalos, bits, Super Chats y raids con filtros y simulador integrado. |
+| **Durian: Estadísticas** | Tarjetas de KPI con tendencia, gráficos Donut y curvas de audiencia animadas (`QPainter` + `QPropertyAnimation`) con tooltips interactivos. |
+| **Durian: Sorteos** | Sorteos por palabra clave desde el chat con selector aleatorio y gestión de participantes en directo. |
+| **Durian: Predicciones** | Predicciones binarias en vivo con barras porcentuales sobre el flujo SSE compartido. |
+| **Durian: Vibe Daemons (`VibeFrameTap`)** | Captura de vídeo de ultra baja carga (`160×90 @ 2 FPS`) directo desde `obs_get_video()` con medidor en vivo de luminancia y movimiento. |
+| **Durian: Configuración y Tutorial** | Conexión Twitch (*Device Code*) y YouTube (*OAuth 2.0* / *API Key*), diagnóstico del motor local, importador de escenas/perfiles de OBS Studio, tutorial interactivo y comprobador de releases en GitHub. |
 
-### Tema Oficial
-- **Durian Obsidian** ([`Yami_DurianObsidian.ovt`](frontend/data/themes/Yami_DurianObsidian.ovt)): tema oscuro nativo Qt 6 diseñado para máxima legibilidad en sesiones largas de streaming.
+---
+
+## Atajos de teclado integrados
+
+Todos los atajos se pueden personalizar desde **Ajustes → Atajos** en OBS:
+
+- **`Ctrl + Shift + T`**: Alternar *Modo Juego (Click-Through)* del Chat Transparente.
+- **Durian: Mostrar / Ocultar Chat Transparente** (configurable en OBS).
+- **Durian: Activar / Salir Screen Draw en pantalla** (configurable en OBS; `ESC` para salir, `Ctrl+Z` deshacer, `C` limpiar).
+- **Durian: Limpiar trazos de Screen Draw** (configurable en OBS).
+
+---
+
+## Seguridad y Privacidad (Local-First)
+
+- **Claves cifradas localmente:** Las Stream Keys de Multistream y las API Keys BYOK de Durian Spark se cifran en reposo con **Windows DPAPI** (`CryptProtectData`), y los tokens de cuentas en `durian-engine` usan **AES-256-GCM**.
+- **Bridge local protegido:** El servidor HTTP interno (`127.0.0.1:4466`) restringe CORS estrictamente a orígenes loopback y exige cabecera `x-local-token` en todas las operaciones `POST`.
+- **Migración no destructiva:** El importador de OBS copia tus escenas y perfiles con respaldo previo sin modificar tu instalación original de OBS Studio.
 
 ---
 
 ## Compilación en Windows (x64)
 
 ### Requisitos previos
-- **Visual Studio 2022** (toolset `v143`, C++ Desktop Development)
+- **Visual Studio 2022** (toolset `v143`, *Desarrollo de escritorio con C++*)
 - **Windows 11 SDK** (`10.0.22621.0` o superior)
 - **CMake 3.28+** y **Git**
 
 ### Compilar desde código fuente
 ```powershell
-# 1. Configurar proyecto con el preset de Durian Studio
+# 1. Configurar el proyecto con el preset de Durian Studio
 cmake --preset durian-windows-x64
 
 # 2. Compilar OBS + durian-bridge (RelWithDebInfo)
 cmake --build build_x64 --config RelWithDebInfo
 
-# 3. Compilar solo el módulo nativo durian-bridge tras editar C++
-cmake --build build_x64 --target durian-bridge --config RelWithDebInfo
+# 3. Compilación rápida solo del plugin nativo tras editar C++
+cmake --build build_x64 --target durian-bridge --config RelWithDebInfo -- /p:BuildProjectReferences=false
 ```
 
-### Lanzar en modo desarrollo
+> En Windows, CMake despliega automáticamente en `build_x64/rundir/<Config>/bin/64bit/` los plugins de **Qt 6 Multimedia** (`windowsmediaplugin.dll`) y **Qt 6 TLS Schannel** (`qschannelbackend.dll`) necesarios para TTS y descargas HTTPS.
+
+### Empaquetar build portable
 ```powershell
-.\run-durian-dev.ps1
+.\scripts\package-beta.ps1
 ```
+
+---
+
+## Apoya el desarrollo
+
+Durian Streaming Studio es gratuito y de código abierto. Si te ayuda en tus directos, puedes apoyar el proyecto:
+
+- **Buy Me a Coffee:** [buymeacoffee.com/jentrena](https://buymeacoffee.com/jentrena)
+- **PayPal:** [paypal.me/jentrena](https://paypal.me/jentrena)
+- **GitHub:** Deja una estrella en [JuanEntrena18/DurianStreamingStudio](https://github.com/JuanEntrena18/DurianStreamingStudio)
 
 ---
 

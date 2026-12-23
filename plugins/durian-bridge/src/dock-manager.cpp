@@ -24,6 +24,7 @@
 #include "screen-draw-dock.hpp"
 #include "spark-dock.hpp"
 #include "stats-dock.hpp"
+#include "streamdeck-dock.hpp"
 #include "stream-manager-dock.hpp"
 #include "transparent-chat.hpp"
 #include "vibe-dock.hpp"
@@ -149,6 +150,11 @@ void DockManager::registerNativeDocks()
 	m_sparkDock = new SparkDockWidget(m_engine);
 	if (!registerDock("durian_dock_spark", "Durian: Spark AI (Local / BYOK)", m_sparkDock)) {
 		m_sparkDock = nullptr;
+	}
+
+	m_streamDeckDock = new StreamDeckDockWidget(m_streamDeck);
+	if (!registerDock("durian_dock_streamdeck", "Durian: Stream Deck", m_streamDeckDock)) {
+		m_streamDeckDock = nullptr;
 	}
 
 	m_multistreamDock = new MultistreamDockWidget(m_multistream);
@@ -384,6 +390,7 @@ void DockManager::shutdownDocks()
 	m_quickActionsDock = nullptr;
 	m_screenDrawDock = nullptr;
 	m_sparkDock = nullptr;
+	m_streamDeckDock = nullptr;
 	m_multistreamDock = nullptr;
 
 	for (const QString &id : m_registeredDockIds) {
@@ -412,6 +419,20 @@ void DockManager::setTransparentChatOpen(bool open)
 	}
 }
 
+void DockManager::toggleScreenDraw()
+{
+	if (m_screenDrawDock) {
+		m_screenDrawDock->toggleFullscreenDraw();
+	}
+}
+
+void DockManager::clearScreenDraw()
+{
+	if (m_screenDrawDock) {
+		m_screenDrawDock->clearCanvas();
+	}
+}
+
 void DockManager::revealDock(const QString &dockId)
 {
 	QWidget *target = nullptr;
@@ -421,6 +442,7 @@ void DockManager::revealDock(const QString &dockId)
 	else if (dockId == "durian_dock_quickactions") target = m_quickActionsDock;
 	else if (dockId == "durian_dock_screendraw") target = m_screenDrawDock;
 	else if (dockId == "durian_dock_spark") target = m_sparkDock;
+	else if (dockId == "durian_dock_streamdeck") target = m_streamDeckDock;
 	else if (dockId == "durian_dock_commands") target = m_commandsDock;
 	else if (dockId == "durian_dock_multistream") target = m_multistreamDock;
 	else if (dockId == "durian_dock_overlays") target = m_overlaysDock;

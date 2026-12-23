@@ -9,6 +9,7 @@
 #include "durian-config.hpp"
 #include "engine-manager.hpp"
 #include "multistream-manager.hpp"
+#include "streamdeck-bridge.hpp"
 #include "vibe-frame-tap.hpp"
 
 #include <obs.h>
@@ -21,12 +22,13 @@
 namespace durian {
 
 SceneInjector::SceneInjector(EngineManager *engine, MultistreamManager *multistream, VibeFrameTap *vibeTap,
-			     DockManager *docks, QObject *parent)
+			     DockManager *docks, StreamDeckBridge *streamDeck, QObject *parent)
 	: QObject(parent),
 	  m_engine(engine),
 	  m_multistream(multistream),
 	  m_vibeTap(vibeTap),
-	  m_docks(docks)
+	  m_docks(docks),
+	  m_streamDeck(streamDeck)
 {
 }
 
@@ -194,7 +196,11 @@ void SceneInjector::processHttpRequest(QTcpSocket *socket, const QByteArray &raw
 		}
 	}
 
-	const QByteArray allowedOrigin = isLoopbackOrigin(origin) ? origin : QByteArray();
+	const QByteArray allowedOrigin =
+		isLoopbackOrigin(origin) ? origin
+					 : ((origin == "null" && path.startsWith("/native/obs/streamdeck/"))
+						    ? QByteArray("*")
+						    : QByteArray());
 
 	if (method == "OPTIONS") {
 		sendJson(socket, 204, {}, allowedOrigin);
@@ -269,6 +275,26 @@ void SceneInjector::processHttpRequest(QTcpSocket *socket, const QByteArray &raw
 
 	if (method == "POST" && path == "/native/obs/vibe-tap") {
 		sendJson(socket, 200, handleVibeTapControl(bodyPart), allowedOrigin);
+		return;
+	}
+
+	if (method == "GET" && path == "/native/obs/streamdeck/state") {
+		const QJsonObject obj = m_streamDeck ? m_streamDeck->buildStateJson() : QJsonObject{{"ok", false}};
+		sendJson(socket, 200, QJsonDocument(obj).toJson(QJsonDocument::Compact), allowedOrigin);
+		return;
+	}
+
+	if (method == "POST" && path == "/native/obs/streamdeck/action") {
+		const QJsonObject req = QJsonDocument::fromJson(bodyPart).object();
+		const QJsonObject resp = m_streamDeck ? m_streamDeck->executeAction(req) : QJsonObject{{"ok", false}};
+		sendJson(socket, 200, QJsonDocument(resp).toJson(QJsonDocument::Compact), allowedOrigin);
+		return;
+	}
+
+	if (method == "POST" && path == "/native/obs/streamdeck/volume") {
+		const QJsonObject req = QJsonDocument::fromJson(bodyPart).object();
+		const QJsonObject resp = m_streamDeck ? m_streamDeck->adjustVolume(req) : QJsonObject{{"ok", false}};
+		sendJson(socket, 200, QJsonDocument(resp).toJson(QJsonDocument::Compact), allowedOrigin);
 		return;
 	}
 

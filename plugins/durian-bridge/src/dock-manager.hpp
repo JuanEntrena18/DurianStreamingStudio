@@ -32,6 +32,8 @@ class QuickActionsDockWidget;
 class ScreenDrawDockWidget;
 class SparkDockWidget;
 class StatsDockWidget;
+class StreamDeckBridge;
+class StreamDeckDockWidget;
 class StreamManagerDockWidget;
 class TransparentChatWindow;
 class VibeDockWidget;
@@ -48,11 +50,14 @@ public:
 	void registerToolsMenu();
 	void registerNativeDocks();
 	void shutdownDocks();
+	void setStreamDeckBridge(StreamDeckBridge *bridge) { m_streamDeck = bridge; }
 
 	void openDockInBrowser(const QString &dockId);
 	void revealDock(const QString &dockId);
 	void toggleTransparentChat();
 	void setTransparentChatOpen(bool open);
+	void toggleScreenDraw();
+	void clearScreenDraw();
 	void showOnboardingDialog();
 	void checkUpdates(bool interactive);
 
@@ -68,6 +73,7 @@ private:
 	DurianApiClient *m_api = nullptr;
 	MultistreamManager *m_multistream = nullptr;
 	VibeFrameTap *m_vibeTap = nullptr;
+	StreamDeckBridge *m_streamDeck = nullptr;
 
 	TransparentChatWindow *m_transparentChat = nullptr;
 	ActivityFeedDockWidget *m_activityDock = nullptr;
@@ -81,6 +87,7 @@ private:
 	QuickActionsDockWidget *m_quickActionsDock = nullptr;
 	ScreenDrawDockWidget *m_screenDrawDock = nullptr;
 	SparkDockWidget *m_sparkDock = nullptr;
+	StreamDeckDockWidget *m_streamDeckDock = nullptr;
 	MultistreamDockWidget *m_multistreamDock = nullptr;
 	StatsDockWidget *m_statsDock = nullptr;
 	StreamManagerDockWidget *m_streamManagerDock = nullptr;

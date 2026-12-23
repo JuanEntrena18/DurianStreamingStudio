@@ -866,6 +866,7 @@ QWidget *OnboardingDialog::buildStepDocksMap()
 		{"durian_dock_multistream", "Multistream + Vertical 9:16", "Emite a YouTube, Kick, TikTok Live y Shorts (1080×1920)."},
 		{"durian_dock_overlays", "Game Overlays (+130)", "Galería visual de overlays 16:9 y 9:16 en 1 clic."},
 		{"durian_dock_spark", "Durian Spark AI", "Genera overlays HTML/CSS/JS por prompt con Ollama o BYOK."},
+		{"durian_dock_streamdeck", "Elgato Stream Deck", "Plugin + perfil automático en 1 clic y medidores VU en vivo."},
 		{"durian_dock_screendraw", "Screen Draw (GPU)", "Dibuja y anota en vivo sobre tu directo (modo láser y ESC)."},
 		{"durian_dock_giveaway", "Sorteos", "Organiza sorteos con palabra clave directo desde el chat."},
 		{"durian_dock_prediction", "Predicciones", "Crea encuestas con puntos de canal para tu audiencia."},

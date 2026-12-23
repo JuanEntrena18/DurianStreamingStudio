@@ -30,6 +30,10 @@ target_sources(
     src/screen-draw-dock.cpp
     src/spark-dock.hpp
     src/spark-dock.cpp
+    src/streamdeck-bridge.hpp
+    src/streamdeck-bridge.cpp
+    src/streamdeck-dock.hpp
+    src/streamdeck-dock.cpp
     src/vibe-frame-tap.hpp
     src/vibe-frame-tap.cpp
     src/scene-injector.hpp
