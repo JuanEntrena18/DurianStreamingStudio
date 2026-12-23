@@ -28,6 +28,11 @@ target_sources(
     src/screen-draw-source.cpp
     src/screen-draw-dock.hpp
     src/screen-draw-dock.cpp
+    src/social-media-source.hpp
+    src/social-media-source.cpp
+    src/social-media-dock.hpp
+    src/social-media-dock.cpp
+    resources.qrc
     src/spark-dock.hpp
     src/spark-dock.cpp
     src/streamdeck-bridge.hpp
@@ -127,4 +132,5 @@ set_target_properties_obs(
     FOLDER plugins/durian-bridge
     PREFIX ""
     AUTOMOC ON
+    AUTORCC ON
 )

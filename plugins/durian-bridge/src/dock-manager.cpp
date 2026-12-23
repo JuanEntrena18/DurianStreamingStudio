@@ -22,6 +22,7 @@
 #include "prediction-dock.hpp"
 #include "quick-actions-dock.hpp"
 #include "screen-draw-dock.hpp"
+#include "social-media-dock.hpp"
 #include "spark-dock.hpp"
 #include "stats-dock.hpp"
 #include "streamdeck-dock.hpp"
@@ -145,6 +146,11 @@ void DockManager::registerNativeDocks()
 	m_screenDrawDock = new ScreenDrawDockWidget();
 	if (!registerDock("durian_dock_screendraw", "Durian: Screen Draw", m_screenDrawDock)) {
 		m_screenDrawDock = nullptr;
+	}
+
+	m_socialMediaDock = new SocialMediaDockWidget();
+	if (!registerDock("durian_dock_socialmedia", "Durian: Social Media", m_socialMediaDock)) {
+		m_socialMediaDock = nullptr;
 	}
 
 	m_sparkDock = new SparkDockWidget(m_engine);
@@ -389,6 +395,7 @@ void DockManager::shutdownDocks()
 	m_statsDock = nullptr;
 	m_quickActionsDock = nullptr;
 	m_screenDrawDock = nullptr;
+	m_socialMediaDock = nullptr;
 	m_sparkDock = nullptr;
 	m_streamDeckDock = nullptr;
 	m_multistreamDock = nullptr;
@@ -441,6 +448,7 @@ void DockManager::revealDock(const QString &dockId)
 	else if (dockId == "durian_dock_activity") target = m_activityDock;
 	else if (dockId == "durian_dock_quickactions") target = m_quickActionsDock;
 	else if (dockId == "durian_dock_screendraw") target = m_screenDrawDock;
+	else if (dockId == "durian_dock_socialmedia") target = m_socialMediaDock;
 	else if (dockId == "durian_dock_spark") target = m_sparkDock;
 	else if (dockId == "durian_dock_streamdeck") target = m_streamDeckDock;
 	else if (dockId == "durian_dock_commands") target = m_commandsDock;

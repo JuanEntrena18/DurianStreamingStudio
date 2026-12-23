@@ -30,6 +30,7 @@ class OverlaysDockWidget;
 class PredictionDockWidget;
 class QuickActionsDockWidget;
 class ScreenDrawDockWidget;
+class SocialMediaDockWidget;
 class SparkDockWidget;
 class StatsDockWidget;
 class StreamDeckBridge;
@@ -86,6 +87,7 @@ private:
 	VibeDockWidget *m_vibeDock = nullptr;
 	QuickActionsDockWidget *m_quickActionsDock = nullptr;
 	ScreenDrawDockWidget *m_screenDrawDock = nullptr;
+	SocialMediaDockWidget *m_socialMediaDock = nullptr;
 	SparkDockWidget *m_sparkDock = nullptr;
 	StreamDeckDockWidget *m_streamDeckDock = nullptr;
 	MultistreamDockWidget *m_multistreamDock = nullptr;

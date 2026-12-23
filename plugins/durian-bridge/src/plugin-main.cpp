@@ -11,6 +11,7 @@
 #include "multistream-manager.hpp"
 #include "scene-injector.hpp"
 #include "screen-draw-source.hpp"
+#include "social-media-source.hpp"
 #include "streamdeck-bridge.hpp"
 #include "vibe-frame-tap.hpp"
 
@@ -96,6 +97,7 @@ bool obs_module_load(void)
 	blog(LOG_INFO, "[durian-bridge] Loading %s v%s (%s)", durian::kProductName, durian::kVersion, durian::kEdition);
 
 	durian::screen_draw::registerSourceType();
+	durian::social_media::registerSourceType();
 
 	g_engine = std::make_unique<durian::EngineManager>();
 	g_apiClient = std::make_unique<durian::DurianApiClient>(g_engine.get());

@@ -11,7 +11,7 @@
 <p align="center">
   <a href="COPYING"><img src="https://img.shields.io/badge/License-GPL--2.0--or--later-22c55e?style=flat-square" alt="License: GPL-2.0-or-later" /></a>
   <img src="https://img.shields.io/badge/Engine-OBS%20Studio%2033%20%2B%20Qt%206-D4A72C?style=flat-square" alt="OBS Studio 33 + Qt 6" />
-  <img src="https://img.shields.io/badge/Native%20Docks-15%20Qt%206%20(0%20CEF)-2EB67D?style=flat-square" alt="15 Native Qt 6 Docks" />
+  <img src="https://img.shields.io/badge/Native%20Docks-16%20Qt%206%20(0%20CEF)-2EB67D?style=flat-square" alt="16 Native Qt 6 Docks" />
   <img src="https://img.shields.io/badge/Platform-Windows%20x64-4EA1F3?style=flat-square" alt="Windows x64" />
   <img src="https://img.shields.io/badge/Privacy-100%25%20Local--First-8E94A3?style=flat-square" alt="100% Local-First" />
 </p>
@@ -33,7 +33,7 @@
 
 ---
 
-## Arquitectura: 15 Paneles 100% Nativos en Qt 6
+## Arquitectura: 16 Paneles 100% Nativos en Qt 6
 
 Toda la funcionalidad propia vive aislada en [`plugins/durian-bridge/`](plugins/durian-bridge/), compartiendo una única conexión HTTP/SSE (`DurianApiClient`), un sistema visual unificado **Broadcast Console** (`durian-ui-kit` + tema [`Yami_DurianObsidian.ovt`](frontend/data/themes/Yami_DurianObsidian.ovt)) y el motor local `durian-engine`.
 
@@ -44,6 +44,7 @@ Toda la funcionalidad propia vive aislada en [`plugins/durian-bridge/`](plugins/
 | **Durian: Spark AI (Local / BYOK)** | Generador de overlays HTML/CSS/JS por prompt con skill de diseño broadcast embebida, soporte Ollama local (autodetección de modelos) y BYOK cifrado con DPAPI, biblioteca local, editor de código y recarga en vivo en OBS. |
 | **Durian: Multistream RTMP + 9:16** | Emisión simultánea a YouTube, Twitch, Kick, TikTok Live (9:16), YouTube Shorts (9:16) o RTMP personalizado. Comparte encoder GPU en 16:9, usa lienzo nativo `obs_canvas_t` en 9:16 y cifra todas las Stream Keys con **Windows DPAPI**. |
 | **Durian: Screen Draw (GPU)** | Fuente GPU `durian_screen_draw` para anotar en tiempo real sobre la escena activa desde el dock o en pantalla completa transparente, con atajos configurables en OBS. |
+| **Durian: Social Media (Bucle GPU)** | Alertas automáticas en bucle cada X segundos o minutos con 6 gráficos 3D integrados (Twitch, Prime, Twitter/X, YouTube) + importador de PNG propios, animaciones GPU a 60 FPS, 6 posiciones y texto `@usuario` opcional. |
 | **Durian: Stream Deck** | Integración plug-and-play con Elgato Stream Deck: instalador del plugin en 1 clic, perfil `.streamDeckProfile` autogenerado con tus escenas/audio, medidores VU en vivo (`obs_volmeter_t`) en botones y diales, y configuración rápida de `obs-websocket`. |
 | **Durian: Chat Multistream** | Chat unificado Twitch + YouTube (`QListView` Model/View) con filtros por plataforma, búsqueda, Super Chats destacados, menú contextual de moderación y barra de envío. |
 | **Durian: Comandos** | Gestor CRUD de comandos personalizados (`!`) para Twitch y YouTube con variables dinámicas (`{user}`, `{game}`, `{uptime}`, `{viewers}`, `{count}`, `{random:1-100}`), alias, cooldowns, restricción *Solo mods*, prueba rápida e importación/exportación JSON. |

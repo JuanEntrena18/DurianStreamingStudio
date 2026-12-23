@@ -1,0 +1,10 @@
+<RCC>
+  <qresource prefix="/durian/social">
+    <file alias="twitch_follow.png">assets/social/twitch_follow.png</file>
+    <file alias="twitch_subscribe.png">assets/social/twitch_subscribe.png</file>
+    <file alias="twitch_prime.png">assets/social/twitch_prime.png</file>
+    <file alias="twitter_follow.png">assets/social/twitter_follow.png</file>
+    <file alias="youtube_member.png">assets/social/youtube_member.png</file>
+    <file alias="youtube_subscribe.png">assets/social/youtube_subscribe.png</file>
+  </qresource>
+</RCC>

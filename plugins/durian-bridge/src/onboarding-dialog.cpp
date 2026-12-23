@@ -975,7 +975,7 @@ QWidget *OnboardingDialog::buildStepDocksMap()
 		const char *cat;
 	};
 	static constexpr FilterDef kFilters[] = {
-		{"Todos (14)", ""},
+		{"Todos (15)", ""},
 		{"Emisión", "Emisión"},
 		{"Interacción", "Interacción"},
 		{"Creativo", "Creativo"},
@@ -1039,6 +1039,8 @@ QWidget *OnboardingDialog::buildStepDocksMap()
 		 "Galería visual de overlays 16:9 y 9:16 con inyección en 1 clic.", "Creativo"},
 		{"durian_dock_screendraw", "Screen Draw (GPU)",
 		 "Dibuja y anota en vivo sobre tu directo (modo láser y ESC).", "Creativo"},
+		{"durian_dock_socialmedia", "Social Media (Bucle)",
+		 "Alertas 3D automáticas de redes cada X seg/min en GPU.", "Creativo"},
 		{"durian_dock_kpi", "Estadísticas",
 		 "Gráficos nativos de audiencia, retención e ingresos estimados.", "Sistema"},
 		{"durian_dock_config", "Configuración",
