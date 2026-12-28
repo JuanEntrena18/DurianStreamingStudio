@@ -35,6 +35,7 @@
 #include <QSet>
 #include <QStyledItemDelegate>
 #include <QTabWidget>
+#include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -1067,11 +1068,11 @@ void OverlaysDockWidget::openModularStudio()
 		wModeRow->addWidget(wModeCombo, 1);
 
 		auto *wEdCombo = new QComboBox(wowCard);
-		wEdCombo->addItem("Retail", "retail");
-		wEdCombo->addItem("Classic", "classic");
-		wEdCombo->addItem("Classic Era", "classic-era");
 		wEdCombo->addItem("WoW Forever", "forever");
-		wEdCombo->setFixedWidth(106);
+		wEdCombo->addItem("Classic Era", "classic-era");
+		wEdCombo->addItem("Classic", "classic");
+		wEdCombo->addItem("Retail", "retail");
+		wEdCombo->setFixedWidth(112);
 		wModeRow->addWidget(wEdCombo);
 
 		auto *wRegionCombo = new QComboBox(wowCard);
@@ -1080,34 +1081,78 @@ void OverlaysDockWidget::openModularStudio()
 		wModeRow->addWidget(wRegionCombo);
 		wLay->addLayout(wModeRow);
 
-		// Blizzard Battle.net BYOK credentials row (shown cleanly when Blizzard API mode is selected)
-		auto *wBnetRow = new QWidget(wowCard);
-		auto *wBnetLay = new QHBoxLayout(wBnetRow);
-		wBnetLay->setContentsMargins(0, 0, 0, 0);
+		// Blizzard Battle.net automatic OAuth & Character Picker assistant
+		auto *wBnetBox = new QFrame(wowCard);
+		wBnetBox->setObjectName("modCard");
+		auto *wBnetLay = new QVBoxLayout(wBnetBox);
+		wBnetLay->setContentsMargins(10, 8, 10, 8);
 		wBnetLay->setSpacing(6);
-		auto *wBnetIdEdit = new QLineEdit(wBnetRow);
-		wBnetIdEdit->setPlaceholderText("Blizzard Client ID (develop.battle.net)");
-		auto *wBnetSecEdit = new QLineEdit(wBnetRow);
-		wBnetSecEdit->setEchoMode(QLineEdit::Password);
-		wBnetSecEdit->setPlaceholderText("Blizzard Client Secret (opcional si guardado)");
-		wBnetLay->addWidget(wBnetIdEdit, 1);
-		wBnetLay->addWidget(wBnetSecEdit, 1);
-		wBnetRow->hide();
-		wLay->addWidget(wBnetRow);
 
-		connect(wModeCombo, &QComboBox::currentIndexChanged, &dlg, [wModeCombo, wEdCombo, wBnetRow]() {
-			const bool isBnet = wModeCombo->currentData().toString() == "blizzard";
-			wBnetRow->setVisible(isBnet);
-			wEdCombo->setVisible(isBnet);
+		auto *bnetHelp = new QLabel(
+			"Conexión automática Battle.net (OAuth wow.profile): 1) Añade esta Redirect URI en tu app de develop.battle.net · 2) Introduce Client ID y Secret · 3) Pulsa Conectar para listar todos tus personajes de WoW Forever / Classic / Retail.",
+			wBnetBox);
+		bnetHelp->setObjectName("dimLabel");
+		bnetHelp->setWordWrap(true);
+		wBnetLay->addWidget(bnetHelp);
+
+		auto *uriRow = new QHBoxLayout();
+		auto *wRedirectEdit = new QLineEdit(QStringLiteral("http://localhost:3000/wow/blizzard/callback"), wBnetBox);
+		wRedirectEdit->setReadOnly(true);
+		auto *copyUriBtn = new QPushButton("Copiar URI", wBnetBox);
+		copyUriBtn->setObjectName("btnQuiet");
+		connect(copyUriBtn, &QPushButton::clicked, &dlg, [&, wRedirectEdit]() {
+			if (auto *cb = QApplication::clipboard()) cb->setText(wRedirectEdit->text());
+			showMsg("✓ Redirect URI copiada al portapapeles");
 		});
-		wEdCombo->hide();
+		auto *portalBtn = new QPushButton("Abrir Portal Battle.net", wBnetBox);
+		portalBtn->setObjectName("btnQuiet");
+		connect(portalBtn, &QPushButton::clicked, &dlg, []() {
+			QDesktopServices::openUrl(QUrl(QStringLiteral("https://develop.battle.net/access/clients")));
+		});
+		uriRow->addWidget(wRedirectEdit, 1);
+		uriRow->addWidget(copyUriBtn);
+		uriRow->addWidget(portalBtn);
+		wBnetLay->addLayout(uriRow);
+
+		auto *credRow = new QHBoxLayout();
+		auto *wBnetIdEdit = new QLineEdit(wBnetBox);
+		wBnetIdEdit->setPlaceholderText("Blizzard Client ID");
+		auto *wBnetSecEdit = new QLineEdit(wBnetBox);
+		wBnetSecEdit->setEchoMode(QLineEdit::Password);
+		wBnetSecEdit->setPlaceholderText("Blizzard Client Secret (opcional si ya guardado)");
+		credRow->addWidget(wBnetIdEdit, 1);
+		credRow->addWidget(wBnetSecEdit, 1);
+		wBnetLay->addLayout(credRow);
+
+		auto *bnetActRow = new QHBoxLayout();
+		auto *wConnectBnetBtn = new QPushButton("Conectar Battle.net (Auto-detectar personajes)", wBnetBox);
+		wConnectBnetBtn->setObjectName("btnAccent");
+		auto *wLoadCharsBtn = new QPushButton("↻ Cargar mis personajes", wBnetBox);
+		wLoadCharsBtn->setObjectName("btnQuiet");
+		bnetActRow->addWidget(wConnectBnetBtn, 1);
+		bnetActRow->addWidget(wLoadCharsBtn);
+		wBnetLay->addLayout(bnetActRow);
+
+		auto *wCharsCombo = new QComboBox(wBnetBox);
+		wCharsCombo->addItem("— Conecta Battle.net para elegir tu personaje en 1 clic —");
+		wBnetLay->addWidget(wCharsCombo);
+
+		auto *wBnetStatus = new QLabel("Estado Battle.net: sin conectar (puedes usar también Reino + Personaje manual)", wBnetBox);
+		wBnetStatus->setObjectName("dimLabel");
+		wBnetStatus->setWordWrap(true);
+		wBnetLay->addWidget(wBnetStatus);
+
+		wBnetBox->hide();
+		wLay->addWidget(wBnetBox);
 
 		auto *wCharRow = new QHBoxLayout();
-		auto *wRealmEdit = new QLineEdit(wowCard);
-		wRealmEdit->setPlaceholderText("Reino (ej: Sanguino)");
+		auto *wRealmCombo = new QComboBox(wowCard);
+		wRealmCombo->setEditable(true);
+		if (wRealmCombo->lineEdit())
+			wRealmCombo->lineEdit()->setPlaceholderText("Reino (ej: Firemaw, Sanguino…)");
 		auto *wCharEdit = new QLineEdit(wowCard);
 		wCharEdit->setPlaceholderText("Personaje (ej: Arthas)");
-		wCharRow->addWidget(wRealmEdit, 1);
+		wCharRow->addWidget(wRealmCombo, 1);
 		wCharRow->addWidget(wCharEdit, 1);
 		wLay->addLayout(wCharRow);
 
@@ -1134,9 +1179,113 @@ void OverlaysDockWidget::openModularStudio()
 			wRows.push_back({le, ve});
 		}
 
-		auto *saveWowBtn = new QPushButton("Guardar datos de WoW en Overlays", wowCard);
-		saveWowBtn->setObjectName("btnAccent");
-		connect(saveWowBtn, &QPushButton::clicked, &dlg, [&, wModeCombo, wEdCombo, wRegionCombo, wBnetIdEdit, wBnetSecEdit, wRealmEdit, wCharEdit, wPanelTitleEdit, wBadgeEdit, wRows]() {
+		// Helper: load user's Battle.net characters across Forever / Classic / Retail
+		auto *oauthPollTimer = new QTimer(&dlg);
+		oauthPollTimer->setInterval(2500);
+		oauthPollTimer->setProperty("ticks", 0);
+
+		auto loadBnetRealms = [&, wRegionCombo, wEdCombo, wRealmCombo]() {
+			if (!m_api || !m_api->isEngineReady()) return;
+			const QString reg = wRegionCombo->currentData().toString();
+			const QString ed = wEdCombo->currentData().toString();
+			QNetworkReply *rr = m_api->get(QStringLiteral("/wow/blizzard/realms?region=%1&edition=%2").arg(reg, ed));
+			connect(rr, &QNetworkReply::finished, &dlg, [rr, wRealmCombo]() {
+				if (rr->error() == QNetworkReply::NoError) {
+					const QJsonObject o = QJsonDocument::fromJson(rr->readAll()).object();
+					const QJsonArray realms = o.value("realms").toArray();
+					if (!realms.isEmpty()) {
+						const QString current = wRealmCombo->currentText();
+						wRealmCombo->blockSignals(true);
+						wRealmCombo->clear();
+						for (const auto &v : realms) {
+							const QJsonObject ro = v.toObject();
+							wRealmCombo->addItem(ro.value("name").toString(), ro.value("slug").toString());
+						}
+						if (!current.isEmpty()) wRealmCombo->setEditText(current);
+						wRealmCombo->blockSignals(false);
+					}
+				}
+				rr->deleteLater();
+			});
+		};
+
+		auto loadBnetCharacters = [&, wRegionCombo, wCharsCombo, wBnetStatus, oauthPollTimer](bool silent) {
+			if (!m_api || !m_api->isEngineReady()) return;
+			const QString reg = wRegionCombo->currentData().toString();
+			QNetworkReply *cr = m_api->get(QStringLiteral("/wow/blizzard/characters?region=%1").arg(reg));
+			connect(cr, &QNetworkReply::finished, &dlg, [&, cr, wCharsCombo, wBnetStatus, oauthPollTimer, silent]() {
+				const QByteArray raw = cr->readAll();
+				const bool ok = (cr->error() == QNetworkReply::NoError);
+				cr->deleteLater();
+				if (!ok) {
+					if (!silent) {
+						const QString err = QJsonDocument::fromJson(raw).object().value("error").toString();
+						wBnetStatus->setText(err.isEmpty() ? "Conecta tu cuenta Battle.net primero." : err);
+					}
+					return;
+				}
+				oauthPollTimer->stop();
+				const QJsonObject o = QJsonDocument::fromJson(raw).object();
+				const QJsonArray chars = o.value("characters").toArray();
+				wCharsCombo->blockSignals(true);
+				wCharsCombo->clear();
+				if (chars.isEmpty()) {
+					wCharsCombo->addItem("No se encontraron personajes en esta región");
+					wBnetStatus->setText("✓ Battle.net conectado · No hay personajes en la región seleccionada (prueba cambiar EU/US).");
+				} else {
+					wCharsCombo->addItem(QStringLiteral("— Elige entre tus %1 personajes detectados —").arg(chars.size()));
+					for (const auto &v : chars) {
+						const QJsonObject c = v.toObject();
+						const QString name = c.value("name").toString();
+						const int lvl = c.value("level").toInt();
+						const QString cls = c.value("className").toString();
+						const QString rName = c.value("realmName").toString();
+						const QString edLbl = c.value("editionLabel").toString();
+						const QString label = QStringLiteral("%1 · Nv.%2 %3 · %4 (%5)")
+							.arg(name).arg(lvl).arg(cls, rName, edLbl);
+						QVariantMap meta;
+						meta["name"] = name;
+						meta["realmSlug"] = c.value("realmSlug").toString();
+						meta["realmName"] = rName;
+						meta["edition"] = c.value("edition").toString();
+						meta["region"] = c.value("region").toString();
+						wCharsCombo->addItem(label, meta);
+					}
+					wBnetStatus->setText(QStringLiteral("✓ Battle.net conectado · %1 personajes cargados. Selecciona uno arriba para aplicarlo al instante.").arg(chars.size()));
+				}
+				wCharsCombo->blockSignals(false);
+			});
+		};
+
+		connect(oauthPollTimer, &QTimer::timeout, &dlg, [&, oauthPollTimer, loadBnetCharacters]() {
+			const int ticks = oauthPollTimer->property("ticks").toInt() + 1;
+			oauthPollTimer->setProperty("ticks", ticks);
+			if (ticks > 45) {
+				oauthPollTimer->stop();
+				return;
+			}
+			loadBnetCharacters(true);
+		});
+
+		connect(wModeCombo, &QComboBox::currentIndexChanged, &dlg, [wModeCombo, wEdCombo, wBnetBox, loadBnetRealms]() {
+			const bool isBnet = wModeCombo->currentData().toString() == "blizzard";
+			wBnetBox->setVisible(isBnet);
+			wEdCombo->setVisible(isBnet);
+			if (isBnet) loadBnetRealms();
+		});
+		wEdCombo->hide();
+
+		connect(wRegionCombo, &QComboBox::currentIndexChanged, &dlg, [wModeCombo, loadBnetRealms, loadBnetCharacters]() {
+			if (wModeCombo->currentData().toString() == "blizzard") {
+				loadBnetRealms();
+				loadBnetCharacters(true);
+			}
+		});
+		connect(wEdCombo, &QComboBox::currentIndexChanged, &dlg, [wModeCombo, loadBnetRealms]() {
+			if (wModeCombo->currentData().toString() == "blizzard") loadBnetRealms();
+		});
+
+		auto saveWowConfig = [&, wModeCombo, wEdCombo, wRegionCombo, wBnetIdEdit, wBnetSecEdit, wRealmCombo, wCharEdit, wPanelTitleEdit, wBadgeEdit, wRows, wBnetStatus]() {
 			if (!m_api || !m_api->isEngineReady()) {
 				showMsg("Motor local no disponible", true);
 				return;
@@ -1150,12 +1299,17 @@ void OverlaysDockWidget::openModularStudio()
 					{"tone", QString::fromLatin1(kTones[i % 4])},
 				});
 			}
+			QString realmVal = wRealmCombo->currentText().trimmed();
+			const int rIdx = wRealmCombo->findText(realmVal);
+			if (rIdx >= 0 && !wRealmCombo->itemData(rIdx).toString().isEmpty()) {
+				realmVal = wRealmCombo->itemData(rIdx).toString();
+			}
 			QJsonObject body{
 				{"mode", wModeCombo->currentData().toString()},
 				{"region", wRegionCombo->currentData().toString()},
 				{"blizzardEdition", wEdCombo->currentData().toString()},
 				{"blizzardClientId", wBnetIdEdit->text().trimmed()},
-				{"realm", wRealmEdit->text().trimmed()},
+				{"realm", realmVal},
 				{"character", wCharEdit->text().trimmed()},
 				{"panelTitle", wPanelTitleEdit->text().trimmed()},
 				{"panelBadge", wBadgeEdit->text().trimmed()},
@@ -1165,24 +1319,108 @@ void OverlaysDockWidget::openModularStudio()
 				body["blizzardClientSecret"] = wBnetSecEdit->text().trimmed();
 			}
 			QNetworkReply *r = m_api->putJson(QStringLiteral("/wow/config"), body);
-			connect(r, &QNetworkReply::finished, &dlg, [&, r, wBnetSecEdit]() {
+			connect(r, &QNetworkReply::finished, &dlg, [&, r, wBnetSecEdit, wBnetStatus]() {
 				const QByteArray raw = r->readAll();
 				const bool ok = (r->error() == QNetworkReply::NoError);
 				r->deleteLater();
 				if (ok) {
 					wBnetSecEdit->clear();
 					const QJsonObject resp = QJsonDocument::fromJson(raw).object();
-					const QString statErr = resp.value("stats").toObject().value("error").toString();
+					const QJsonObject stats = resp.value("stats").toObject();
+					const QString statErr = stats.value("error").toString();
 					if (!statErr.isEmpty()) {
+						wBnetStatus->setText(QStringLiteral("Aviso API: %1").arg(statErr));
 						showMsg(QStringLiteral("Guardado (aviso API WoW: %1)").arg(statErr), true);
 					} else {
+						const QJsonObject ch = stats.value("character").toObject();
+						if (!ch.value("name").toString().isEmpty()) {
+							wBnetStatus->setText(QStringLiteral("✓ Cargado en vivo: %1 (%2 · %3)")
+								.arg(ch.value("name").toString(), ch.value("realm").toString(), stats.value("panelBadge").toString()));
+						}
 						showMsg("✓ Datos de WoW guardados y actualizados en vivo en tus overlays");
 					}
 				} else {
 					showMsg("Error guardando datos de WoW", true);
 				}
 			});
+		};
+
+		// 1-click auto-fill + live apply when user picks a character from their Battle.net account
+		connect(wCharsCombo, &QComboBox::currentIndexChanged, &dlg, [wCharsCombo, wRealmCombo, wCharEdit, wEdCombo, wRegionCombo, saveWowConfig](int idx) {
+			if (idx <= 0) return;
+			const QVariantMap meta = wCharsCombo->itemData(idx).toMap();
+			if (meta.isEmpty()) return;
+			const QString name = meta.value("name").toString();
+			const QString rName = meta.value("realmName").toString();
+			const QString rSlug = meta.value("realmSlug").toString();
+			const QString ed = meta.value("edition").toString();
+			const QString reg = meta.value("region").toString();
+			wCharEdit->setText(name);
+			wRealmCombo->blockSignals(true);
+			const int found = wRealmCombo->findData(rSlug);
+			if (found >= 0) wRealmCombo->setCurrentIndex(found);
+			else wRealmCombo->setEditText(rName.isEmpty() ? rSlug : rName);
+			wRealmCombo->blockSignals(false);
+			const int ei = wEdCombo->findData(ed);
+			if (ei >= 0) {
+				wEdCombo->blockSignals(true);
+				wEdCombo->setCurrentIndex(ei);
+				wEdCombo->blockSignals(false);
+			}
+			const int ri = wRegionCombo->findData(reg);
+			if (ri >= 0) {
+				wRegionCombo->blockSignals(true);
+				wRegionCombo->setCurrentIndex(ri);
+				wRegionCombo->blockSignals(false);
+			}
+			saveWowConfig();
 		});
+
+		connect(wLoadCharsBtn, &QPushButton::clicked, &dlg, [loadBnetCharacters, loadBnetRealms]() {
+			loadBnetRealms();
+			loadBnetCharacters(false);
+		});
+
+		connect(wConnectBnetBtn, &QPushButton::clicked, &dlg, [&, wBnetIdEdit, wBnetSecEdit, wRegionCombo, wBnetStatus, oauthPollTimer]() {
+			if (!m_api || !m_api->isEngineReady()) {
+				showMsg("Motor local no disponible", true);
+				return;
+			}
+			QJsonObject credBody{
+				{"mode", "blizzard"},
+				{"region", wRegionCombo->currentData().toString()},
+				{"blizzardClientId", wBnetIdEdit->text().trimmed()},
+			};
+			if (!wBnetSecEdit->text().trimmed().isEmpty()) {
+				credBody["blizzardClientSecret"] = wBnetSecEdit->text().trimmed();
+			}
+			QNetworkReply *sr = m_api->putJson(QStringLiteral("/wow/config"), credBody);
+			connect(sr, &QNetworkReply::finished, &dlg, [&, sr, wRegionCombo, wBnetStatus, oauthPollTimer]() {
+				sr->deleteLater();
+				const QString reg = wRegionCombo->currentData().toString();
+				QNetworkReply *ar = m_api->get(QStringLiteral("/wow/blizzard/auth-url?region=%1").arg(reg));
+				connect(ar, &QNetworkReply::finished, &dlg, [&, ar, wBnetStatus, oauthPollTimer]() {
+					const QByteArray raw = ar->readAll();
+					const bool ok = (ar->error() == QNetworkReply::NoError);
+					ar->deleteLater();
+					const QJsonObject o = QJsonDocument::fromJson(raw).object();
+					if (!ok || o.value("url").toString().isEmpty()) {
+						const QString err = o.value("error").toString("Introduce primero tu Client ID y Client Secret.");
+						wBnetStatus->setText(err);
+						showMsg(err, true);
+						return;
+					}
+					QDesktopServices::openUrl(QUrl(o.value("url").toString()));
+					wBnetStatus->setText("Esperando autorización en el navegador… En cuanto aceptes, tus personajes aparecerán aquí automáticamente.");
+					oauthPollTimer->setProperty("ticks", 0);
+					oauthPollTimer->start();
+				});
+			});
+		});
+
+		auto *saveWowBtn = new QPushButton("Guardar y aplicar datos de WoW en Overlays", wowCard);
+		saveWowBtn->setObjectName("btnAccent");
+		connect(saveWowBtn, &QPushButton::clicked, &dlg, saveWowConfig);
 		wLay->addWidget(saveWowBtn);
 		dLay->addWidget(wowCard);
 
@@ -1255,12 +1493,12 @@ void OverlaysDockWidget::openModularStudio()
 		// Load current WoW & Fortnite configs live from durian-engine
 		if (m_api && m_api->isEngineReady()) {
 			QNetworkReply *wr = m_api->get(QStringLiteral("/wow/config"));
-			connect(wr, &QNetworkReply::finished, &dlg, [wr, wModeCombo, wEdCombo, wRegionCombo, wBnetIdEdit, wBnetSecEdit, wBnetRow, wRealmEdit, wCharEdit, wPanelTitleEdit, wBadgeEdit, wRows]() {
+			connect(wr, &QNetworkReply::finished, &dlg, [wr, wModeCombo, wEdCombo, wRegionCombo, wBnetIdEdit, wBnetSecEdit, wBnetBox, wRedirectEdit, wBnetStatus, wRealmCombo, wCharEdit, wPanelTitleEdit, wBadgeEdit, wRows, loadBnetCharacters, loadBnetRealms]() {
 				if (wr->error() == QNetworkReply::NoError) {
 					const QJsonObject o = QJsonDocument::fromJson(wr->readAll()).object();
 					const int mi = wModeCombo->findData(o.value("mode").toString("manual"));
 					if (mi >= 0) wModeCombo->setCurrentIndex(mi);
-					const int ei = wEdCombo->findData(o.value("blizzardEdition").toString("retail"));
+					const int ei = wEdCombo->findData(o.value("blizzardEdition").toString("forever"));
 					if (ei >= 0) wEdCombo->setCurrentIndex(ei);
 					const int ri = wRegionCombo->findData(o.value("region").toString("eu"));
 					if (ri >= 0) wRegionCombo->setCurrentIndex(ri);
@@ -1268,10 +1506,12 @@ void OverlaysDockWidget::openModularStudio()
 					if (o.value("hasBlizzardSecret").toBool(false)) {
 						wBnetSecEdit->setPlaceholderText("✓ Blizzard Client Secret guardado");
 					}
+					const QString redir = o.value("blizzardRedirectUri").toString();
+					if (!redir.isEmpty()) wRedirectEdit->setText(redir);
 					const bool isBnet = wModeCombo->currentData().toString() == "blizzard";
-					wBnetRow->setVisible(isBnet);
+					wBnetBox->setVisible(isBnet);
 					wEdCombo->setVisible(isBnet);
-					wRealmEdit->setText(o.value("realm").toString());
+					wRealmCombo->setEditText(o.value("realm").toString());
 					wCharEdit->setText(o.value("character").toString());
 					wPanelTitleEdit->setText(o.value("panelTitle").toString());
 					wBadgeEdit->setText(o.value("panelBadge").toString());
@@ -1280,6 +1520,13 @@ void OverlaysDockWidget::openModularStudio()
 						const QJsonObject ro = arr[i].toObject();
 						wRows[i].first->setText(ro.value("label").toString());
 						wRows[i].second->setText(ro.value("value").toString());
+					}
+					if (isBnet) {
+						loadBnetRealms();
+						if (o.value("hasBlizzardUserToken").toBool(false)) {
+							wBnetStatus->setText("✓ Battle.net conectado · Cargando tus personajes…");
+							loadBnetCharacters(true);
+						}
 					}
 				}
 				wr->deleteLater();
