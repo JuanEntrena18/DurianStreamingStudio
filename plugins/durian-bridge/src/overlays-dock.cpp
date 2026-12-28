@@ -7,21 +7,34 @@
 ******************************************************************************/
 
 #include "overlays-dock.hpp"
+#include "durian-api-client.hpp"
 #include "durian-ui-kit.hpp"
 #include "engine-manager.hpp"
 #include "scene-injector.hpp"
 
+#include <QApplication>
+#include <QCheckBox>
+#include <QClipboard>
 #include <QDesktopServices>
+#include <QDialog>
 #include <QDir>
 #include <QDirIterator>
 #include <QFileInfo>
 #include <QFontMetrics>
+#include <QFrame>
+#include <QGridLayout>
 #include <QHBoxLayout>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLinearGradient>
+#include <QNetworkReply>
 #include <QPainter>
 #include <QPainterPath>
+#include <QScrollArea>
 #include <QSet>
 #include <QStyledItemDelegate>
+#include <QTabWidget>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -478,9 +491,11 @@ bool OverlayFilterProxyModel::filterAcceptsRow(int sourceRow, const QModelIndex 
 // OverlaysDockWidget — Visual Card Gallery
 // ─────────────────────────────────────────────────────────────────────────────
 
-OverlaysDockWidget::OverlaysDockWidget(EngineManager *engine, std::function<void()> onOpenWebGallery, QWidget *parent)
+OverlaysDockWidget::OverlaysDockWidget(EngineManager *engine, DurianApiClient *api,
+				       std::function<void()> onOpenWebGallery, QWidget *parent)
 	: QWidget(parent),
 	  m_engine(engine),
+	  m_api(api),
 	  m_onOpenWebGallery(std::move(onOpenWebGallery))
 {
 	setProperty("durianRoot", true);
@@ -678,7 +693,14 @@ OverlaysDockWidget::OverlaysDockWidget(EngineManager *engine, std::function<void
 	connect(m_injectBtn, &QPushButton::clicked, this, &OverlaysDockWidget::injectSelectedOverlay);
 	footLay->addWidget(m_injectBtn, 1);
 
-	m_previewBtn = new QPushButton("Vista previa", footer);
+	m_modularBtn = new QPushButton("Separar / Editar", footer);
+	m_modularBtn->setEnabled(false);
+	m_modularBtn->setToolTip("Separar componentes modulares, ocultar capas o editar datos personalizados (WoW / Fortnite)");
+	connect(m_modularBtn, &QPushButton::clicked, this, &OverlaysDockWidget::openModularStudio);
+	footLay->addWidget(m_modularBtn);
+
+	m_previewBtn = new QPushButton("Vista", footer);
+	m_previewBtn->setObjectName("btnQuiet");
 	m_previewBtn->setEnabled(false);
 	connect(m_previewBtn, &QPushButton::clicked, this, &OverlaysDockWidget::previewSelectedOverlay);
 	footLay->addWidget(m_previewBtn);
@@ -703,10 +725,31 @@ void OverlaysDockWidget::flashStatus(const QString &msg, bool isAlert)
 	m_statusTimer->start(2800);
 }
 
-QString OverlaysDockWidget::buildOverlayUrl(const QString &relPath) const
+bool OverlaysDockWidget::isModularOverlay(const QString &relPath)
+{
+	const QString low = relPath.toLower();
+	return low.endsWith("wow_forever.html") || low.endsWith("fortnite.html") ||
+	       low.endsWith("fortnite_horizontal_hud_api.html") || low.endsWith("valorant_protocol.html") ||
+	       low.endsWith("sun_city.html");
+}
+
+QString OverlaysDockWidget::buildOverlayUrl(const QString &relPath, const QString &widgetId,
+					    const QStringList &hiddenWidgets) const
 {
 	const QString base = m_engine ? m_engine->baseUrl() : QStringLiteral("http://127.0.0.1:3000");
-	return QStringLiteral("%1/overlays/%2").arg(base, relPath);
+	const QString channel = (m_api && !m_api->channelLogin().isEmpty()) ? m_api->channelLogin() : QString();
+	QString url = QStringLiteral("%1/overlays/%2?backend=%3")
+			      .arg(base, relPath, QString::fromUtf8(QUrl::toPercentEncoding(base)));
+	if (!channel.isEmpty()) {
+		url += QStringLiteral("&channel=%1").arg(QString::fromUtf8(QUrl::toPercentEncoding(channel)));
+	}
+	if (!widgetId.isEmpty()) {
+		url += QStringLiteral("&widget=%1").arg(QString::fromUtf8(QUrl::toPercentEncoding(widgetId)));
+	} else if (!hiddenWidgets.isEmpty()) {
+		url += QStringLiteral("&hide=%1")
+			       .arg(QString::fromUtf8(QUrl::toPercentEncoding(hiddenWidgets.join(','))));
+	}
+	return url;
 }
 
 void OverlaysDockWidget::scanLocalOverlays()
@@ -746,17 +789,24 @@ void OverlaysDockWidget::updateCountAndSelection()
 	m_gridView->setVisible(visible > 0);
 
 	const QModelIndex cur = m_gridView->currentIndex();
-	const bool valid = cur.isValid() && !cur.data(OverlayCatalogModel::RelPathRole).toString().isEmpty();
+	const QString relPath = cur.isValid() ? cur.data(OverlayCatalogModel::RelPathRole).toString() : QString();
+	const bool valid = cur.isValid() && !relPath.isEmpty();
 	m_injectBtn->setEnabled(valid);
 	m_previewBtn->setEnabled(valid);
+	m_modularBtn->setEnabled(valid);
 
 	if (valid) {
 		const bool isVert = cur.data(OverlayCatalogModel::VerticalRole).toBool();
 		const QString name = cur.data(OverlayCatalogModel::NameRole).toString();
+		const bool modular = isModularOverlay(relPath);
 		m_injectBtn->setText(
 			QStringLiteral("Inyectar %1 (%2)").arg(name, isVert ? QStringLiteral("1080×1920") : QStringLiteral("1920×1080")));
+		m_modularBtn->setText(modular ? QStringLiteral("Separar (6) / Editar") : QStringLiteral("Personalizar"));
+		ui::setWidgetRole(m_modularBtn, modular ? QStringLiteral("btnAccent") : QStringLiteral("btnQuiet"));
 	} else {
 		m_injectBtn->setText("Selecciona un overlay (doble clic para añadir)");
+		m_modularBtn->setText("Separar / Editar");
+		ui::setWidgetRole(m_modularBtn, QStringLiteral("btnQuiet"));
 	}
 }
 
@@ -793,6 +843,402 @@ void OverlaysDockWidget::previewSelectedOverlay()
 	const QString relPath = cur.data(OverlayCatalogModel::RelPathRole).toString();
 	if (relPath.isEmpty()) return;
 	QDesktopServices::openUrl(QUrl(buildOverlayUrl(relPath)));
+}
+
+void OverlaysDockWidget::openModularStudio()
+{
+	const QModelIndex cur = m_gridView->currentIndex();
+	if (!cur.isValid()) return;
+	const QString relPath = cur.data(OverlayCatalogModel::RelPathRole).toString();
+	const QString overlayName = cur.data(OverlayCatalogModel::NameRole).toString();
+	const bool isVert = cur.data(OverlayCatalogModel::VerticalRole).toBool();
+	const bool modular = isModularOverlay(relPath);
+	if (relPath.isEmpty()) return;
+
+	QDialog dlg(this);
+	dlg.setWindowTitle(QStringLiteral("Durian OBS — Personalizar y Separar: %1").arg(overlayName));
+	dlg.setMinimumSize(700, 560);
+	dlg.resize(760, 620);
+	dlg.setStyleSheet(
+		ui::consoleBaseStyleSheet() +
+		"QDialog { background: #111216; color: #ECEEF2; }"
+		"QFrame#modCard { background: #181A20; border: 1px solid #262933; border-radius: 7px; }"
+		"QFrame#modCard:hover { border-color: #D4A72C; }");
+
+	auto *root = new QVBoxLayout(&dlg);
+	root->setContentsMargins(14, 12, 14, 12);
+	root->setSpacing(10);
+
+	auto *statusLbl = new QLabel(&dlg);
+	statusLbl->setAlignment(Qt::AlignCenter);
+	statusLbl->setWordWrap(true);
+	statusLbl->hide();
+	auto showMsg = [&](const QString &msg, bool isErr = false) {
+		statusLbl->setStyleSheet(
+			isErr ? "background: #2C1518; color: #FFD8D9; border: 1px solid #E5484D; border-radius: 5px; padding: 6px; font-weight: 600;"
+			      : "background: #1C1D24; color: #F7E19C; border: 1px solid #D4A72C; border-radius: 5px; padding: 6px; font-weight: 600;");
+		statusLbl->setText(msg);
+		statusLbl->show();
+	};
+
+	auto *tabs = new QTabWidget(&dlg);
+	tabs->setDocumentMode(true);
+
+	// ── TAB 1: COMPONENTES MODULARES Y CAPAS ──
+	if (modular) {
+		auto *modScroll = new QScrollArea(tabs);
+		modScroll->setWidgetResizable(true);
+		modScroll->setFrameShape(QFrame::NoFrame);
+		auto *modPage = new QWidget(modScroll);
+		modPage->setProperty("durianRoot", true);
+		auto *mLay = new QVBoxLayout(modPage);
+		mLay->setContentsMargins(6, 8, 8, 8);
+		mLay->setSpacing(10);
+
+		struct ModComp {
+			const char *widgetId;
+			const char *label;
+			const char *desc;
+			int width;
+			int height;
+		};
+		static constexpr ModComp kComps[] = {
+			{"stream-stats", "Datos Streaming", "Espectadores, seguidores y suscriptores en tiempo real.", 340, 210},
+			{"career-stats", "Tiempo en Directo + Trayectoria", "Cronómetro en directo + estadísticas / Raider.IO.", 360, 410},
+			{"chat", "Chat de Escuadrón", "Chat en vivo de Twitch y YouTube integrado.", 450, 390},
+			{"recent-follow", "Último Seguidor", "Insignia con el último seguidor del canal.", 360, 120},
+			{"info-bar", "Barra de Info del Directo", "Cinta inferior con estado En Directo, Emisor, Juego y Título.", 1920, 90},
+			{"alerts", "Alertas en Directo", "Alertas animadas de Follow, Sub, Resub, Gift, Bits y Raids.", 860, 420},
+		};
+
+		// Visible layers strip for full 1920x1080 overlay
+		auto *layerStrip = new QFrame(modPage);
+		layerStrip->setObjectName("modCard");
+		auto *lLay = new QVBoxLayout(layerStrip);
+		lLay->setContentsMargins(12, 10, 12, 10);
+		lLay->setSpacing(8);
+
+		auto *lTitle = new QLabel("Capas visibles en el overlay completo (1920×1080)", layerStrip);
+		lTitle->setObjectName("dockTitle");
+		lLay->addWidget(lTitle);
+
+		auto *chkGrid = new QGridLayout();
+		chkGrid->setSpacing(6);
+		QVector<QPair<QString, QCheckBox *>> layerChecks;
+		for (int i = 0; i < 6; ++i) {
+			auto *cb = new QCheckBox(QString::fromUtf8(kComps[i].label), layerStrip);
+			cb->setChecked(true);
+			chkGrid->addWidget(cb, i / 3, i % 3);
+			layerChecks.push_back({QString::fromUtf8(kComps[i].widgetId), cb});
+		}
+		lLay->addLayout(chkGrid);
+
+		auto *fullRow = new QHBoxLayout();
+		auto *injectFullBtn = new QPushButton("Enviar overlay completo con estas capas a OBS", layerStrip);
+		injectFullBtn->setObjectName("btnAccent");
+		injectFullBtn->setMinimumHeight(32);
+		connect(injectFullBtn, &QPushButton::clicked, &dlg, [&, layerChecks]() {
+			QStringList hidden;
+			for (const auto &pair : layerChecks) {
+				if (!pair.second->isChecked()) hidden.push_back(pair.first);
+			}
+			const QString url = buildOverlayUrl(relPath, {}, hidden);
+			QString err;
+			const int w = isVert ? 1080 : 1920;
+			const int h = isVert ? 1920 : 1080;
+			if (SceneInjector::injectBrowserSource(QStringLiteral("%1 (Personalizado)").arg(overlayName), url,
+							       w, h, 60, false, &err)) {
+				showMsg(QStringLiteral("✓ Overlay completo enviado a OBS (%1 capas ocultas)").arg(hidden.size()));
+			} else {
+				showMsg(err, true);
+			}
+		});
+		fullRow->addWidget(injectFullBtn);
+		lLay->addLayout(fullRow);
+		mLay->addWidget(layerStrip);
+
+		// 6 individual separable component cards (2 columns)
+		auto *sepTitle = new QLabel("Componentes individuales (añade cada uno por separado en OBS)", modPage);
+		sepTitle->setObjectName("dockTitle");
+		mLay->addWidget(sepTitle);
+
+		auto *compGrid = new QGridLayout();
+		compGrid->setSpacing(8);
+		compGrid->setColumnStretch(0, 1);
+		compGrid->setColumnStretch(1, 1);
+
+		for (int i = 0; i < 6; ++i) {
+			const auto &c = kComps[i];
+			auto *card = new QFrame(modPage);
+			card->setObjectName("modCard");
+			auto *cLay = new QVBoxLayout(card);
+			cLay->setContentsMargins(10, 9, 10, 9);
+			cLay->setSpacing(6);
+
+			auto *hdr = new QHBoxLayout();
+			auto *lbl = new QLabel(QString::fromUtf8(c.label), card);
+			lbl->setObjectName("dockTitle");
+			lbl->setWordWrap(true);
+			hdr->addWidget(lbl, 1);
+
+			auto *dim = new QLabel(QStringLiteral("%1×%2").arg(c.width).arg(c.height), card);
+			dim->setObjectName("pillWarn");
+			hdr->addWidget(dim);
+			cLay->addLayout(hdr);
+
+			auto *desc = new QLabel(QString::fromUtf8(c.desc), card);
+			desc->setObjectName("mutedText");
+			desc->setWordWrap(true);
+			cLay->addWidget(desc);
+
+			const QString compUrl = buildOverlayUrl(relPath, QString::fromUtf8(c.widgetId));
+			const QString srcName = QStringLiteral("%1 · %2").arg(overlayName, QString::fromUtf8(c.label));
+
+			auto *btns = new QHBoxLayout();
+			btns->setSpacing(5);
+
+			auto *sendBtn = new QPushButton("Enviar a OBS", card);
+			sendBtn->setObjectName("btnAccent");
+			connect(sendBtn, &QPushButton::clicked, &dlg, [&, srcName, compUrl, w = c.width, h = c.height]() {
+				QString err;
+				if (SceneInjector::injectBrowserSource(srcName, compUrl, w, h, 60, false, &err)) {
+					showMsg(QStringLiteral("✓ '%1' enviado a la escena activa (%2×%3)").arg(srcName).arg(w).arg(h));
+				} else {
+					showMsg(err, true);
+				}
+			});
+			btns->addWidget(sendBtn, 1);
+
+			auto *copyBtn = new QPushButton("Copiar URL", card);
+			copyBtn->setObjectName("btnQuiet");
+			connect(copyBtn, &QPushButton::clicked, &dlg, [&, compUrl]() {
+				if (QClipboard *cb = QApplication::clipboard()) cb->setText(compUrl);
+				showMsg("URL del componente copiada al portapapeles");
+			});
+			btns->addWidget(copyBtn);
+
+			auto *prevBtn = new QPushButton("Ver", card);
+			prevBtn->setObjectName("btnQuiet");
+			connect(prevBtn, &QPushButton::clicked, &dlg, [compUrl]() { QDesktopServices::openUrl(QUrl(compUrl)); });
+			btns->addWidget(prevBtn);
+
+			cLay->addLayout(btns);
+			compGrid->addWidget(card, i / 2, i % 2);
+		}
+		mLay->addLayout(compGrid);
+		mLay->addStretch(1);
+
+		modScroll->setWidget(modPage);
+		tabs->addTab(modScroll, "Separar Componentes (6)");
+	}
+
+	// ── TAB 2: DATOS PERSONALIZADOS (WoW Forever & Fortnite) ──
+	{
+		auto *dataScroll = new QScrollArea(tabs);
+		dataScroll->setWidgetResizable(true);
+		dataScroll->setFrameShape(QFrame::NoFrame);
+		auto *dataPage = new QWidget(dataScroll);
+		dataPage->setProperty("durianRoot", true);
+		auto *dLay = new QVBoxLayout(dataPage);
+		dLay->setContentsMargins(6, 8, 8, 8);
+		dLay->setSpacing(10);
+
+		// WoW Forever config card
+		auto *wowCard = new QFrame(dataPage);
+		wowCard->setObjectName("modCard");
+		auto *wLay = new QVBoxLayout(wowCard);
+		wLay->setContentsMargins(12, 10, 12, 10);
+		wLay->setSpacing(7);
+
+		auto *wTitle = new QLabel("World of Warcraft (WoW Forever / Horda / Alianza)", wowCard);
+		wTitle->setObjectName("dockTitle");
+		wLay->addWidget(wTitle);
+
+		auto *wModeRow = new QHBoxLayout();
+		auto *wModeCombo = new QComboBox(wowCard);
+		wModeCombo->addItem("Datos manuales personalizados", "manual");
+		wModeCombo->addItem("Sincronizar con Raider.IO", "raiderio");
+		wModeRow->addWidget(wModeCombo, 1);
+
+		auto *wRegionCombo = new QComboBox(wowCard);
+		for (const char *r : {"eu", "us", "kr", "tw"}) wRegionCombo->addItem(QString::fromLatin1(r).toUpper(), r);
+		wRegionCombo->setFixedWidth(72);
+		wModeRow->addWidget(wRegionCombo);
+		wLay->addLayout(wModeRow);
+
+		auto *wCharRow = new QHBoxLayout();
+		auto *wRealmEdit = new QLineEdit(wowCard);
+		wRealmEdit->setPlaceholderText("Reino (ej: Sanguino)");
+		auto *wCharEdit = new QLineEdit(wowCard);
+		wCharEdit->setPlaceholderText("Personaje (ej: Arthas)");
+		wCharRow->addWidget(wRealmEdit, 1);
+		wCharRow->addWidget(wCharEdit, 1);
+		wLay->addLayout(wCharRow);
+
+		auto *wHdrRow = new QHBoxLayout();
+		auto *wPanelTitleEdit = new QLineEdit(wowCard);
+		wPanelTitleEdit->setPlaceholderText("Título del panel (ej: Crónicas de Azeroth)");
+		auto *wBadgeEdit = new QLineEdit(wowCard);
+		wBadgeEdit->setPlaceholderText("Badge (ej: FOREVER)");
+		wBadgeEdit->setFixedWidth(130);
+		wHdrRow->addWidget(wPanelTitleEdit, 1);
+		wHdrRow->addWidget(wBadgeEdit);
+		wLay->addLayout(wHdrRow);
+
+		QVector<QPair<QLineEdit *, QLineEdit *>> wRows;
+		const QStringList defLabels = {"Nivel de Objeto (iLvl)", "Piedra Angular M+", "Índice Mítico (RIO)", "Progreso de Banda"};
+		const QStringList defVals = {"639 Mythic", "+16 En Tiempo", "3,480", "8/8 Mítico"};
+		for (int i = 0; i < 4; ++i) {
+			auto *rr = new QHBoxLayout();
+			auto *le = new QLineEdit(defLabels[i], wowCard);
+			auto *ve = new QLineEdit(defVals[i], wowCard);
+			rr->addWidget(le, 1);
+			rr->addWidget(ve, 1);
+			wLay->addLayout(rr);
+			wRows.push_back({le, ve});
+		}
+
+		auto *saveWowBtn = new QPushButton("Guardar datos de WoW en Overlays", wowCard);
+		saveWowBtn->setObjectName("btnAccent");
+		connect(saveWowBtn, &QPushButton::clicked, &dlg, [&, wModeCombo, wRegionCombo, wRealmEdit, wCharEdit, wPanelTitleEdit, wBadgeEdit, wRows]() {
+			if (!m_api || !m_api->isEngineReady()) {
+				showMsg("Motor local no disponible", true);
+				return;
+			}
+			QJsonArray rowsArr;
+			for (const auto &p : wRows) {
+				rowsArr.push_back(QJsonObject{{"label", p.first->text().trimmed()}, {"value", p.second->text().trimmed()}});
+			}
+			QJsonObject body{
+				{"mode", wModeCombo->currentData().toString()},
+				{"region", wRegionCombo->currentData().toString()},
+				{"realm", wRealmEdit->text().trimmed()},
+				{"character", wCharEdit->text().trimmed()},
+				{"panelTitle", wPanelTitleEdit->text().trimmed()},
+				{"panelBadge", wBadgeEdit->text().trimmed()},
+				{"customRows", rowsArr},
+			};
+			QNetworkReply *r = m_api->postJson(QStringLiteral("/wow/config"), body);
+			connect(r, &QNetworkReply::finished, &dlg, [&, r]() {
+				showMsg(r->error() == QNetworkReply::NoError ? "✓ Datos de WoW guardados y sincronizados en overlays"
+									     : "Error guardando datos de WoW",
+					r->error() != QNetworkReply::NoError);
+				r->deleteLater();
+			});
+		});
+		wLay->addWidget(saveWowBtn);
+		dLay->addWidget(wowCard);
+
+		// Fortnite config card
+		auto *fnCard = new QFrame(dataPage);
+		fnCard->setObjectName("modCard");
+		auto *fnLay = new QVBoxLayout(fnCard);
+		fnLay->setContentsMargins(12, 10, 12, 10);
+		fnLay->setSpacing(7);
+
+		auto *fnTitle = new QLabel("Fortnite HUD API", fnCard);
+		fnTitle->setObjectName("dockTitle");
+		fnLay->addWidget(fnTitle);
+
+		auto *fnRow1 = new QHBoxLayout();
+		auto *fnEpicEdit = new QLineEdit(fnCard);
+		fnEpicEdit->setPlaceholderText("Usuario Epic Games");
+		auto *fnModeCombo = new QComboBox(fnCard);
+		for (const char *m : {"overall", "solo", "duo", "squad"}) fnModeCombo->addItem(m, m);
+		auto *fnLayoutCombo = new QComboBox(fnCard);
+		fnLayoutCombo->addItem("Stats", "stats");
+		fnLayoutCombo->addItem("Minimal", "minimal");
+		fnRow1->addWidget(fnEpicEdit, 1);
+		fnRow1->addWidget(fnModeCombo);
+		fnRow1->addWidget(fnLayoutCombo);
+		fnLay->addLayout(fnRow1);
+
+		auto *fnKeyEdit = new QLineEdit(fnCard);
+		fnKeyEdit->setEchoMode(QLineEdit::Password);
+		fnKeyEdit->setPlaceholderText("Fortnite-API Key (opcional si ya está guardada)");
+		fnLay->addWidget(fnKeyEdit);
+
+		auto *saveFnBtn = new QPushButton("Guardar datos de Fortnite en Overlays", fnCard);
+		saveFnBtn->setObjectName("btnAccent");
+		connect(saveFnBtn, &QPushButton::clicked, &dlg, [&, fnEpicEdit, fnModeCombo, fnLayoutCombo, fnKeyEdit]() {
+			if (!m_api || !m_api->isEngineReady()) {
+				showMsg("Motor local no disponible", true);
+				return;
+			}
+			QJsonObject body{
+				{"epicUsername", fnEpicEdit->text().trimmed()},
+				{"statsMode", fnModeCombo->currentData().toString()},
+				{"layout", fnLayoutCombo->currentData().toString()},
+			};
+			if (!fnKeyEdit->text().trimmed().isEmpty()) {
+				body["apiKey"] = fnKeyEdit->text().trimmed();
+			}
+			QNetworkReply *r = m_api->postJson(QStringLiteral("/fortnite/config"), body);
+			connect(r, &QNetworkReply::finished, &dlg, [&, r]() {
+				showMsg(r->error() == QNetworkReply::NoError ? "✓ Datos de Fortnite guardados en overlays"
+									     : "Error guardando datos de Fortnite",
+					r->error() != QNetworkReply::NoError);
+				r->deleteLater();
+			});
+		});
+		fnLay->addWidget(saveFnBtn);
+		dLay->addWidget(fnCard);
+		dLay->addStretch(1);
+
+		// Load current WoW & Fortnite configs live from durian-engine
+		if (m_api && m_api->isEngineReady()) {
+			QNetworkReply *wr = m_api->get(QStringLiteral("/wow/config"));
+			connect(wr, &QNetworkReply::finished, &dlg, [wr, wModeCombo, wRegionCombo, wRealmEdit, wCharEdit, wPanelTitleEdit, wBadgeEdit, wRows]() {
+				if (wr->error() == QNetworkReply::NoError) {
+					const QJsonObject o = QJsonDocument::fromJson(wr->readAll()).object();
+					const int mi = wModeCombo->findData(o.value("mode").toString("manual"));
+					if (mi >= 0) wModeCombo->setCurrentIndex(mi);
+					const int ri = wRegionCombo->findData(o.value("region").toString("eu"));
+					if (ri >= 0) wRegionCombo->setCurrentIndex(ri);
+					wRealmEdit->setText(o.value("realm").toString());
+					wCharEdit->setText(o.value("character").toString());
+					wPanelTitleEdit->setText(o.value("panelTitle").toString());
+					wBadgeEdit->setText(o.value("panelBadge").toString());
+					const QJsonArray arr = o.value("customRows").toArray();
+					for (int i = 0; i < arr.size() && i < wRows.size(); ++i) {
+						const QJsonObject ro = arr[i].toObject();
+						wRows[i].first->setText(ro.value("label").toString());
+						wRows[i].second->setText(ro.value("value").toString());
+					}
+				}
+				wr->deleteLater();
+			});
+
+			QNetworkReply *fr = m_api->get(QStringLiteral("/fortnite/config"));
+			connect(fr, &QNetworkReply::finished, &dlg, [fr, fnEpicEdit, fnModeCombo, fnLayoutCombo]() {
+				if (fr->error() == QNetworkReply::NoError) {
+					const QJsonObject o = QJsonDocument::fromJson(fr->readAll()).object();
+					fnEpicEdit->setText(o.value("epicUsername").toString());
+					const int mi = fnModeCombo->findData(o.value("statsMode").toString("overall"));
+					if (mi >= 0) fnModeCombo->setCurrentIndex(mi);
+					const int li = fnLayoutCombo->findData(o.value("layout").toString("stats"));
+					if (li >= 0) fnLayoutCombo->setCurrentIndex(li);
+				}
+				fr->deleteLater();
+			});
+		}
+
+		dataScroll->setWidget(dataPage);
+		tabs->addTab(dataScroll, "Datos Personalizados (WoW / Fortnite)");
+	}
+
+	root->addWidget(tabs, 1);
+	root->addWidget(statusLbl);
+
+	auto *foot = new QHBoxLayout();
+	foot->addStretch(1);
+	auto *closeBtn = new QPushButton("Cerrar", &dlg);
+	closeBtn->setObjectName("btnQuiet");
+	connect(closeBtn, &QPushButton::clicked, &dlg, &QDialog::accept);
+	foot->addWidget(closeBtn);
+	root->addLayout(foot);
+
+	dlg.exec();
 }
 
 void OverlaysDockWidget::injectCustomUrl()

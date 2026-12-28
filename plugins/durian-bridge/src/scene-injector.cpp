@@ -207,10 +207,12 @@ void SceneInjector::processHttpRequest(QTcpSocket *socket, const QByteArray &raw
 		return;
 	}
 
-	// Authenticate state-changing POST endpoints with the shared local API token
+	// Authenticate state-changing POST endpoints: accept valid x-local-token OR verified local loopback Origin
+	// (e.g., durian-engine web gallery at http://127.0.0.1:3000); external origins are always rejected with 401.
 	if (method == "POST" && m_engine && !m_engine->localApiToken().isEmpty()) {
 		const QByteArray expected = m_engine->localApiToken().toUtf8();
-		if (providedToken != expected) {
+		const bool trustedLoopbackOrigin = isLoopbackOrigin(origin);
+		if (providedToken != expected && !trustedLoopbackOrigin) {
 			blog(LOG_WARNING, "[durian-bridge] Rejected unauthorized POST %s (missing/invalid x-local-token)",
 			     path.constData());
 			sendJson(socket, 401, R"({"ok":false,"error":"Unauthorized"})", allowedOrigin);

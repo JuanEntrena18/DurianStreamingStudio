@@ -18,6 +18,7 @@
 #include <QString>
 #include <QTimer>
 #include <QVector>
+#include <atomic>
 #include <functional>
 
 namespace durian {
@@ -120,6 +121,7 @@ private:
 	QString m_activeTempWav;
 	bool m_playbackStarted = false;
 	bool m_downloading = false;
+	std::atomic<bool> m_cancelAudio{false};
 
 	QQueue<TtsJob> m_queue;
 	bool m_busy = false;

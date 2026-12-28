@@ -1,6 +1,7 @@
 /******************************************************************************
     Durian Streaming Studio — 100% Native Qt 6 Configuration & Accounts Dock
-    Twitch + YouTube OAuth status, Studio tools & Local Engine diagnostics
+    Native Twitch Device Code, Native YouTube Quick Connect (API Key + @Canal)
+    & OAuth 2.0 (Google Cloud), Studio Tools & Local Engine Diagnostics
     Copyright (C) 2026 Cyber Haute Couture
     License: GPL-2.0-or-later
 ******************************************************************************/
@@ -8,7 +9,9 @@
 #pragma once
 
 #include <QLabel>
+#include <QLineEdit>
 #include <QPushButton>
+#include <QStackedWidget>
 #include <QTabWidget>
 #include <QTimer>
 #include <QWidget>
@@ -44,7 +47,11 @@ private:
 	void fetchAuthStatus();
 	void startTwitchDeviceLogin();
 	void pollTwitchDeviceLogin();
-	void startYouTubeConnect();
+	void logoutTwitch();
+	void quickConnectYouTube();
+	void saveYouTubeOAuthCredentials();
+	void startYouTubeOAuth();
+	void logoutYouTube();
 	void updateSystemBadges();
 	void flashStatus(const QString &msg, bool isAlert = false);
 	void openUrl(const QString &url);
@@ -55,14 +62,30 @@ private:
 
 	QTabWidget *m_tabs = nullptr;
 
-	// Accounts tab
+	// Twitch section
 	QLabel *m_twitchBadge = nullptr;
 	QLabel *m_twitchDetail = nullptr;
+	QPushButton *m_twitchLogoutBtn = nullptr;
+	QWidget *m_twitchCodeBox = nullptr;
 	QLabel *m_twitchCodeLabel = nullptr;
 	QString m_twitchDeviceCode;
+	QString m_twitchVerifyUrl;
 	QTimer *m_twitchPollTimer = nullptr;
+
+	// YouTube section (100% native: Quick Connect + OAuth 2.0)
 	QLabel *m_ytBadge = nullptr;
 	QLabel *m_ytDetail = nullptr;
+	QPushButton *m_ytLogoutBtn = nullptr;
+	QPushButton *m_ytModeQuickBtn = nullptr;
+	QPushButton *m_ytModeOAuthBtn = nullptr;
+	QStackedWidget *m_ytModeStack = nullptr;
+	QLineEdit *m_ytHandleEdit = nullptr;
+	QLineEdit *m_ytApiKeyEdit = nullptr;
+	QLabel *m_ytApiKeySavedLbl = nullptr;
+	QLineEdit *m_ytClientIdEdit = nullptr;
+	QLineEdit *m_ytClientSecretEdit = nullptr;
+	QLabel *m_ytCredsSavedLbl = nullptr;
+	QLabel *m_ytRedirectLbl = nullptr;
 
 	// System tab
 	QLabel *m_engineBadge = nullptr;

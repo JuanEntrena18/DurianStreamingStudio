@@ -28,11 +28,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <thread>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <mmsystem.h>
 #include <sapi.h>
 #include <sphelper.h>
 #endif
@@ -702,6 +704,7 @@ void DurianTtsEngine::stopAndClear()
 	m_queue.clear();
 	m_watchdogTimer->stop();
 	m_playbackStarted = false;
+	m_cancelAudio.store(true, std::memory_order_release);
 
 	if (m_piperProc) {
 		m_piperProc->disconnect(this);
@@ -872,6 +875,114 @@ void DurianTtsEngine::playWithBackendPiper(const QString &text, const QString &l
 
 void DurianTtsEngine::playWavFile(const QString &wavFilePath)
 {
+#ifdef _WIN32
+	// Direct Win32 waveOut PCM playback: 100% deterministic, zero WMF/QMediaPlayer stalls!
+	QFile f(wavFilePath);
+	if (!f.open(QIODevice::ReadOnly)) {
+		blog(LOG_WARNING, "[durian-tts] Cannot open WAV file: %s", qPrintable(wavFilePath));
+		finishCurrentJob();
+		return;
+	}
+	const QByteArray raw = f.readAll();
+	f.close();
+	cleanupTempWav();
+
+	if (raw.size() < 44 || raw.left(4) != "RIFF" || raw.mid(8, 4) != "WAVE") {
+		blog(LOG_WARNING, "[durian-tts] Invalid WAV header (%d bytes)", static_cast<int>(raw.size()));
+		finishCurrentJob();
+		return;
+	}
+
+	uint16_t channels = 1;
+	uint32_t sampleRate = 22050;
+	uint16_t bitsPerSample = 16;
+	int dataOffset = -1;
+	int dataSize = 0;
+
+	int pos = 12;
+	while (pos + 8 <= raw.size()) {
+		const QByteArray chunkId = raw.mid(pos, 4);
+		uint32_t chunkSize = 0;
+		std::memcpy(&chunkSize, raw.constData() + pos + 4, 4);
+		pos += 8;
+		if (chunkId == "fmt " && chunkSize >= 16 && pos + 16 <= raw.size()) {
+			std::memcpy(&channels, raw.constData() + pos + 2, 2);
+			std::memcpy(&sampleRate, raw.constData() + pos + 4, 4);
+			std::memcpy(&bitsPerSample, raw.constData() + pos + 14, 2);
+		} else if (chunkId == "data") {
+			dataOffset = pos;
+			dataSize = std::min<int>(static_cast<int>(chunkSize), raw.size() - pos);
+			break;
+		}
+		pos += static_cast<int>(chunkSize) + (chunkSize & 1u);
+	}
+
+	if (dataOffset < 0 || dataSize <= 0 || bitsPerSample != 16 || channels == 0 || sampleRate == 0) {
+		blog(LOG_WARNING, "[durian-tts] Unsupported WAV format (ch=%u sr=%u bits=%u)", channels, sampleRate,
+		     bitsPerSample);
+		finishCurrentJob();
+		return;
+	}
+
+	QByteArray pcm = raw.mid(dataOffset, dataSize);
+	const float gain = static_cast<float>(std::clamp(m_volumePercent, 0, 100)) / 100.0f;
+	if (gain < 0.999f) {
+		auto *samples = reinterpret_cast<int16_t *>(pcm.data());
+		const int count = pcm.size() / 2;
+		for (int i = 0; i < count; ++i) {
+			samples[i] = static_cast<int16_t>(std::clamp(std::lround(samples[i] * gain), -32768L, 32767L));
+		}
+	}
+
+	const uint32_t adjSampleRate =
+		static_cast<uint32_t>(std::clamp<long>(std::lround(sampleRate * m_rate), 8000L, 96000L));
+	m_cancelAudio.store(false, std::memory_order_release);
+
+	QPointer<DurianTtsEngine> guard(this);
+	std::thread([guard, pcm = std::move(pcm), channels, adjSampleRate, bitsPerSample]() mutable {
+		WAVEFORMATEX wfx{};
+		wfx.wFormatTag = WAVE_FORMAT_PCM;
+		wfx.nChannels = channels;
+		wfx.nSamplesPerSec = adjSampleRate;
+		wfx.wBitsPerSample = bitsPerSample;
+		wfx.nBlockAlign = static_cast<WORD>((channels * bitsPerSample) / 8);
+		wfx.nAvgBytesPerSec = adjSampleRate * wfx.nBlockAlign;
+
+		HANDLE doneEv = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+		HWAVEOUT hOut = nullptr;
+		if (doneEv &&
+		    waveOutOpen(&hOut, WAVE_MAPPER, &wfx, reinterpret_cast<DWORD_PTR>(doneEv), 0, CALLBACK_EVENT) ==
+			    MMSYSERR_NOERROR) {
+			WAVEHDR hdr{};
+			hdr.lpData = pcm.data();
+			hdr.dwBufferLength = static_cast<DWORD>(pcm.size());
+			if (waveOutPrepareHeader(hOut, &hdr, sizeof(hdr)) == MMSYSERR_NOERROR) {
+				ResetEvent(doneEv);
+				if (waveOutWrite(hOut, &hdr, sizeof(hdr)) == MMSYSERR_NOERROR) {
+					while ((hdr.dwFlags & WHDR_DONE) == 0) {
+						if (!guard || guard->m_cancelAudio.load(std::memory_order_acquire)) {
+							waveOutReset(hOut);
+							break;
+						}
+						WaitForSingleObject(doneEv, 30);
+					}
+				}
+				waveOutUnprepareHeader(hOut, &hdr, sizeof(hdr));
+			}
+			waveOutClose(hOut);
+		}
+		if (doneEv) CloseHandle(doneEv);
+
+		if (guard) {
+			QMetaObject::invokeMethod(
+				guard.data(),
+				[guard]() {
+					if (guard) guard->finishCurrentJob();
+				},
+				Qt::QueuedConnection);
+		}
+	}).detach();
+#else
 	if (!m_player) {
 		finishCurrentJob();
 		return;
@@ -884,6 +995,7 @@ void DurianTtsEngine::playWavFile(const QString &wavFilePath)
 	m_player->setPlaybackRate(m_rate);
 	m_player->setSource(QUrl::fromLocalFile(wavFilePath));
 	m_player->play();
+#endif
 }
 
 void DurianTtsEngine::playWithSystemVoice(const QString &text, const QString &sapiVoiceName)

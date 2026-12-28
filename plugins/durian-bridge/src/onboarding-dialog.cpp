@@ -1380,10 +1380,13 @@ void OnboardingDialog::startYouTubeConnect()
 			return;
 		}
 
-		// Missing Google OAuth Client ID/Secret -> open Durian Studio Hub Config where user can use Quick Connect (API Key + @handle) or OAuth
-		const QString base = m_engine ? m_engine->baseUrl() : QStringLiteral("http://127.0.0.1:3000");
-		QDesktopServices::openUrl(QUrl(base + "/?dock=config&host=durian"));
-		flashFeedback("Abriendo Configuración de YouTube en el navegador (conecta con API Key + @canal o Google OAuth)");
+		// Missing Google OAuth Client ID/Secret -> open native Durian: Configuración dock inside OBS (zero web redirect!)
+		if (m_callbacks.onOpenConfig) {
+			m_callbacks.onOpenConfig();
+			flashFeedback("Panel nativo 'Durian: Configuración' abierto en OBS (usa Conexión rápida @canal + API Key o Google OAuth)");
+		} else {
+			flashFeedback("Abre 'Durian: Configuración' en OBS para conectar YouTube", true);
+		}
 	});
 }
 

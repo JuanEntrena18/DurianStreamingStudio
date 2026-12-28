@@ -102,7 +102,7 @@ target_link_libraries(
 )
 
 if(OS_WINDOWS)
-  target_link_libraries(durian-bridge PRIVATE Crypt32 Ole32)
+  target_link_libraries(durian-bridge PRIVATE Crypt32 Ole32 Winmm)
 
   # Ensure Qt6 Multimedia & TLS (Schannel) plugins are deployed to rundir for TTS & HTTPS downloads
   get_target_property(_qt6_core_loc Qt6::Core IMPORTED_LOCATION_RELEASE)

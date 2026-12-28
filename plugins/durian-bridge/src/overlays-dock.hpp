@@ -25,6 +25,7 @@
 
 namespace durian {
 
+class DurianApiClient;
 class EngineManager;
 
 enum class OverlayKind : int {
@@ -99,22 +100,26 @@ class OverlaysDockWidget : public QWidget {
 	Q_OBJECT
 
 public:
-	explicit OverlaysDockWidget(EngineManager *engine, std::function<void()> onOpenWebGallery,
+	explicit OverlaysDockWidget(EngineManager *engine, DurianApiClient *api, std::function<void()> onOpenWebGallery,
 				    QWidget *parent = nullptr);
 	~OverlaysDockWidget() override = default;
 
 	void scanLocalOverlays();
 
 private:
+	static bool isModularOverlay(const QString &relPath);
 	void updateCountAndSelection();
 	void injectIndex(const QModelIndex &proxyIdx);
 	void injectSelectedOverlay();
 	void previewSelectedOverlay();
+	void openModularStudio();
 	void injectCustomUrl();
-	QString buildOverlayUrl(const QString &relPath) const;
+	QString buildOverlayUrl(const QString &relPath, const QString &widgetId = {},
+				const QStringList &hiddenWidgets = {}) const;
 	void flashStatus(const QString &msg, bool isAlert = false);
 
 	EngineManager *m_engine = nullptr;
+	DurianApiClient *m_api = nullptr;
 	std::function<void()> m_onOpenWebGallery;
 
 	OverlayCatalogModel *m_model = nullptr;
@@ -129,6 +134,7 @@ private:
 
 	QListView *m_gridView = nullptr;
 	QPushButton *m_injectBtn = nullptr;
+	QPushButton *m_modularBtn = nullptr;
 	QPushButton *m_previewBtn = nullptr;
 
 	QWidget *m_customPanel = nullptr;

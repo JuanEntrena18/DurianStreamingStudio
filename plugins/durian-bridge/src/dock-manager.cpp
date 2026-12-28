@@ -183,8 +183,8 @@ void DockManager::registerNativeDocks()
 		m_commandsDock = nullptr;
 	}
 
-	m_overlaysDock = new OverlaysDockWidget(m_engine, [this]() { openDockInBrowser("obs"); });
-	if (!registerDock("durian_dock_overlays", "Durian: Game Overlays (+57)", m_overlaysDock)) {
+	m_overlaysDock = new OverlaysDockWidget(m_engine, m_api, [this]() { openDockInBrowser("obs"); });
+	if (!registerDock("durian_dock_overlays", "Durian: Game Overlays (+130)", m_overlaysDock)) {
 		m_overlaysDock = nullptr;
 	}
 
