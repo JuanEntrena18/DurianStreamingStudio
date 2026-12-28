@@ -12,7 +12,7 @@ $StageDir    = Join-Path $ReleaseBase $StageName
 $ZipPath     = Join-Path $ReleaseBase "$StageName-portable.zip"
 $Rundir      = Join-Path $ObsRoot "build_x64\rundir\RelWithDebInfo"
 
-Write-Host "=== Packaging Durian Streaming Studio v$Version (Windows x64 Portable — No Installer) ===" -ForegroundColor Cyan
+Write-Host "=== Packaging Durian Streaming Studio v$Version (Windows x64 Portable - No Installer) ===" -ForegroundColor Cyan
 
 if (Test-Path $StageDir) { Remove-Item -Recurse -Force $StageDir }
 if (Test-Path $ZipPath)  { Remove-Item -Force $ZipPath }
@@ -49,7 +49,7 @@ $RuntimeDir = Join-Path $StageDir "durian-engine\runtime"
 New-Item -ItemType Directory -Path $RuntimeDir -Force | Out-Null
 Copy-Item $NodeExe (Join-Path $RuntimeDir "node.exe") -Force
 
-# 3. Copy durian-engine compiled packages (shared, backend, frontend/dist) — excluding any .env or .db secrets
+# 3. Copy durian-engine compiled packages (shared, backend, frontend/dist) - excluding any .env or .db secrets
 Write-Host "[3/7] Copying durian-engine (shared, backend, frontend + 131 overlays)..." -ForegroundColor Yellow
 $EngineStage = Join-Path $StageDir "durian-engine"
 Copy-Item (Join-Path $EngineRoot "package.json") $EngineStage -Force
@@ -103,7 +103,7 @@ if (Test-Path $CyberAlert) {
     if ($txt -notmatch "socket\.io") {
         $socketSnippet = @"
 
-        // ── Live Twitch & YouTube Socket.IO connector ──
+        // -- Live Twitch & YouTube Socket.IO connector --
         (function initDurianSocket() {
             const params = new URLSearchParams(window.location.search);
             const CHANNEL = (params.get('channel') || '').trim().toLowerCase();
