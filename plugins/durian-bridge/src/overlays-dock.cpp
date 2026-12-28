@@ -65,6 +65,11 @@ OverlayEntry classifyOverlay(const QString &relPath)
 		e.packLabel = QStringLiteral("Fortnite");
 		e.primaryColor = QColor("#38BDF8");
 		e.secondaryColor = QColor("#818CF8");
+	} else if (low.contains("wow_forever")) {
+		e.packKey = QStringLiteral("wow_forever");
+		e.packLabel = QStringLiteral("WoW: Forever");
+		e.primaryColor = QColor("#F5C542");
+		e.secondaryColor = QColor("#38BDF8");
 	} else if (low.contains("wow-alliance")) {
 		e.packKey = QStringLiteral("wow_alliance");
 		e.packLabel = QStringLiteral("WoW Alianza");
@@ -121,9 +126,9 @@ OverlayEntry classifyOverlay(const QString &relPath)
 		e.kind = OverlayKind::JustChatting;
 		e.kindLabel = QStringLiteral("Just Chatting");
 	} else if (low.contains("brb") || low.contains("comienzo") || low.contains("inicio") ||
-		   low.contains("starting") || low.contains("despedida") || low.contains("ending") ||
-		   low.contains("final") || low.contains("transition") || low == "start.html" ||
-		   low.endsWith("-start.html")) {
+		   low.contains("intro") || low.contains("starting") || low.contains("despedida") ||
+		   low.contains("ending") || low.contains("final") || low.contains("transition") ||
+		   low == "start.html" || low.endsWith("-start.html")) {
 		e.kind = OverlayKind::SceneSlate;
 		e.kindLabel = QStringLiteral("Escenas / BRB");
 	} else if (low.contains("ads") || low.contains("calendar") || low.contains("diary") ||
@@ -728,9 +733,9 @@ void OverlaysDockWidget::flashStatus(const QString &msg, bool isAlert)
 bool OverlaysDockWidget::isModularOverlay(const QString &relPath)
 {
 	const QString low = relPath.toLower();
-	return low.endsWith("wow_forever.html") || low.endsWith("fortnite.html") ||
-	       low.endsWith("fortnite_horizontal_hud_api.html") || low.endsWith("valorant_protocol.html") ||
-	       low.endsWith("sun_city.html");
+	return low.endsWith("wow_forever.html") || low.endsWith("wow-alliance-fullscreen.html") ||
+	       low.endsWith("fortnite.html") || low.endsWith("fortnite_horizontal_hud_api.html") ||
+	       low.endsWith("valorant_protocol.html") || low.endsWith("sun_city.html");
 }
 
 QString OverlaysDockWidget::buildOverlayUrl(const QString &relPath, const QString &widgetId,
@@ -1057,14 +1062,45 @@ void OverlaysDockWidget::openModularStudio()
 		auto *wModeRow = new QHBoxLayout();
 		auto *wModeCombo = new QComboBox(wowCard);
 		wModeCombo->addItem("Datos manuales personalizados", "manual");
-		wModeCombo->addItem("Sincronizar con Raider.IO", "raiderio");
+		wModeCombo->addItem("Sincronizar con Raider.IO (Retail)", "raiderio");
+		wModeCombo->addItem("Blizzard API Oficial (Battle.net)", "blizzard");
 		wModeRow->addWidget(wModeCombo, 1);
+
+		auto *wEdCombo = new QComboBox(wowCard);
+		wEdCombo->addItem("Retail", "retail");
+		wEdCombo->addItem("Classic", "classic");
+		wEdCombo->addItem("Classic Era", "classic-era");
+		wEdCombo->addItem("WoW Forever", "forever");
+		wEdCombo->setFixedWidth(106);
+		wModeRow->addWidget(wEdCombo);
 
 		auto *wRegionCombo = new QComboBox(wowCard);
 		for (const char *r : {"eu", "us", "kr", "tw"}) wRegionCombo->addItem(QString::fromLatin1(r).toUpper(), r);
-		wRegionCombo->setFixedWidth(72);
+		wRegionCombo->setFixedWidth(64);
 		wModeRow->addWidget(wRegionCombo);
 		wLay->addLayout(wModeRow);
+
+		// Blizzard Battle.net BYOK credentials row (shown cleanly when Blizzard API mode is selected)
+		auto *wBnetRow = new QWidget(wowCard);
+		auto *wBnetLay = new QHBoxLayout(wBnetRow);
+		wBnetLay->setContentsMargins(0, 0, 0, 0);
+		wBnetLay->setSpacing(6);
+		auto *wBnetIdEdit = new QLineEdit(wBnetRow);
+		wBnetIdEdit->setPlaceholderText("Blizzard Client ID (develop.battle.net)");
+		auto *wBnetSecEdit = new QLineEdit(wBnetRow);
+		wBnetSecEdit->setEchoMode(QLineEdit::Password);
+		wBnetSecEdit->setPlaceholderText("Blizzard Client Secret (opcional si guardado)");
+		wBnetLay->addWidget(wBnetIdEdit, 1);
+		wBnetLay->addWidget(wBnetSecEdit, 1);
+		wBnetRow->hide();
+		wLay->addWidget(wBnetRow);
+
+		connect(wModeCombo, &QComboBox::currentIndexChanged, &dlg, [wModeCombo, wEdCombo, wBnetRow]() {
+			const bool isBnet = wModeCombo->currentData().toString() == "blizzard";
+			wBnetRow->setVisible(isBnet);
+			wEdCombo->setVisible(isBnet);
+		});
+		wEdCombo->hide();
 
 		auto *wCharRow = new QHBoxLayout();
 		auto *wRealmEdit = new QLineEdit(wowCard);
@@ -1100,30 +1136,51 @@ void OverlaysDockWidget::openModularStudio()
 
 		auto *saveWowBtn = new QPushButton("Guardar datos de WoW en Overlays", wowCard);
 		saveWowBtn->setObjectName("btnAccent");
-		connect(saveWowBtn, &QPushButton::clicked, &dlg, [&, wModeCombo, wRegionCombo, wRealmEdit, wCharEdit, wPanelTitleEdit, wBadgeEdit, wRows]() {
+		connect(saveWowBtn, &QPushButton::clicked, &dlg, [&, wModeCombo, wEdCombo, wRegionCombo, wBnetIdEdit, wBnetSecEdit, wRealmEdit, wCharEdit, wPanelTitleEdit, wBadgeEdit, wRows]() {
 			if (!m_api || !m_api->isEngineReady()) {
 				showMsg("Motor local no disponible", true);
 				return;
 			}
+			static constexpr const char *kTones[4] = {"gold", "arcane", "gold", "emerald"};
 			QJsonArray rowsArr;
-			for (const auto &p : wRows) {
-				rowsArr.push_back(QJsonObject{{"label", p.first->text().trimmed()}, {"value", p.second->text().trimmed()}});
+			for (int i = 0; i < wRows.size(); ++i) {
+				rowsArr.push_back(QJsonObject{
+					{"label", wRows[i].first->text().trimmed()},
+					{"value", wRows[i].second->text().trimmed()},
+					{"tone", QString::fromLatin1(kTones[i % 4])},
+				});
 			}
 			QJsonObject body{
 				{"mode", wModeCombo->currentData().toString()},
 				{"region", wRegionCombo->currentData().toString()},
+				{"blizzardEdition", wEdCombo->currentData().toString()},
+				{"blizzardClientId", wBnetIdEdit->text().trimmed()},
 				{"realm", wRealmEdit->text().trimmed()},
 				{"character", wCharEdit->text().trimmed()},
 				{"panelTitle", wPanelTitleEdit->text().trimmed()},
 				{"panelBadge", wBadgeEdit->text().trimmed()},
 				{"customRows", rowsArr},
 			};
-			QNetworkReply *r = m_api->postJson(QStringLiteral("/wow/config"), body);
-			connect(r, &QNetworkReply::finished, &dlg, [&, r]() {
-				showMsg(r->error() == QNetworkReply::NoError ? "✓ Datos de WoW guardados y sincronizados en overlays"
-									     : "Error guardando datos de WoW",
-					r->error() != QNetworkReply::NoError);
+			if (!wBnetSecEdit->text().trimmed().isEmpty()) {
+				body["blizzardClientSecret"] = wBnetSecEdit->text().trimmed();
+			}
+			QNetworkReply *r = m_api->putJson(QStringLiteral("/wow/config"), body);
+			connect(r, &QNetworkReply::finished, &dlg, [&, r, wBnetSecEdit]() {
+				const QByteArray raw = r->readAll();
+				const bool ok = (r->error() == QNetworkReply::NoError);
 				r->deleteLater();
+				if (ok) {
+					wBnetSecEdit->clear();
+					const QJsonObject resp = QJsonDocument::fromJson(raw).object();
+					const QString statErr = resp.value("stats").toObject().value("error").toString();
+					if (!statErr.isEmpty()) {
+						showMsg(QStringLiteral("Guardado (aviso API WoW: %1)").arg(statErr), true);
+					} else {
+						showMsg("✓ Datos de WoW guardados y actualizados en vivo en tus overlays");
+					}
+				} else {
+					showMsg("Error guardando datos de WoW", true);
+				}
 			});
 		});
 		wLay->addWidget(saveWowBtn);
@@ -1173,12 +1230,22 @@ void OverlaysDockWidget::openModularStudio()
 			if (!fnKeyEdit->text().trimmed().isEmpty()) {
 				body["apiKey"] = fnKeyEdit->text().trimmed();
 			}
-			QNetworkReply *r = m_api->postJson(QStringLiteral("/fortnite/config"), body);
+			QNetworkReply *r = m_api->putJson(QStringLiteral("/fortnite/config"), body);
 			connect(r, &QNetworkReply::finished, &dlg, [&, r]() {
-				showMsg(r->error() == QNetworkReply::NoError ? "✓ Datos de Fortnite guardados en overlays"
-									     : "Error guardando datos de Fortnite",
-					r->error() != QNetworkReply::NoError);
+				const QByteArray raw = r->readAll();
+				const bool ok = (r->error() == QNetworkReply::NoError);
 				r->deleteLater();
+				if (ok) {
+					const QJsonObject resp = QJsonDocument::fromJson(raw).object();
+					const QString statErr = resp.value("statsError").toString();
+					if (!statErr.isEmpty()) {
+						showMsg(QStringLiteral("Guardado (aviso Fortnite API: %1)").arg(statErr), true);
+					} else {
+						showMsg("✓ Datos de Fortnite guardados y actualizados en vivo en tus overlays");
+					}
+				} else {
+					showMsg("Error guardando datos de Fortnite", true);
+				}
 			});
 		});
 		fnLay->addWidget(saveFnBtn);
@@ -1188,13 +1255,22 @@ void OverlaysDockWidget::openModularStudio()
 		// Load current WoW & Fortnite configs live from durian-engine
 		if (m_api && m_api->isEngineReady()) {
 			QNetworkReply *wr = m_api->get(QStringLiteral("/wow/config"));
-			connect(wr, &QNetworkReply::finished, &dlg, [wr, wModeCombo, wRegionCombo, wRealmEdit, wCharEdit, wPanelTitleEdit, wBadgeEdit, wRows]() {
+			connect(wr, &QNetworkReply::finished, &dlg, [wr, wModeCombo, wEdCombo, wRegionCombo, wBnetIdEdit, wBnetSecEdit, wBnetRow, wRealmEdit, wCharEdit, wPanelTitleEdit, wBadgeEdit, wRows]() {
 				if (wr->error() == QNetworkReply::NoError) {
 					const QJsonObject o = QJsonDocument::fromJson(wr->readAll()).object();
 					const int mi = wModeCombo->findData(o.value("mode").toString("manual"));
 					if (mi >= 0) wModeCombo->setCurrentIndex(mi);
+					const int ei = wEdCombo->findData(o.value("blizzardEdition").toString("retail"));
+					if (ei >= 0) wEdCombo->setCurrentIndex(ei);
 					const int ri = wRegionCombo->findData(o.value("region").toString("eu"));
 					if (ri >= 0) wRegionCombo->setCurrentIndex(ri);
+					wBnetIdEdit->setText(o.value("blizzardClientId").toString());
+					if (o.value("hasBlizzardSecret").toBool(false)) {
+						wBnetSecEdit->setPlaceholderText("✓ Blizzard Client Secret guardado");
+					}
+					const bool isBnet = wModeCombo->currentData().toString() == "blizzard";
+					wBnetRow->setVisible(isBnet);
+					wEdCombo->setVisible(isBnet);
 					wRealmEdit->setText(o.value("realm").toString());
 					wCharEdit->setText(o.value("character").toString());
 					wPanelTitleEdit->setText(o.value("panelTitle").toString());

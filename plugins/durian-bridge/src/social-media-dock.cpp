@@ -10,6 +10,9 @@
 #include "durian-ui-kit.hpp"
 #include "social-media-source.hpp"
 
+#include <obs.h>
+#include <obs-frontend-api.h>
+
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -149,7 +152,7 @@ SocialMediaDockWidget::SocialMediaDockWidget(QWidget *parent)
 	m_intervalSpin->setFixedWidth(56);
 	connect(m_intervalSpin, qOverload<int>(&QSpinBox::valueChanged), this, [this]() {
 		saveSettings();
-		if (m_loopRunning) setLoopRunning(true);
+		if (m_loopRunning) rescheduleLoopTimer();
 	});
 	timeRow->addWidget(m_intervalSpin);
 
@@ -158,7 +161,7 @@ SocialMediaDockWidget::SocialMediaDockWidget(QWidget *parent)
 	m_unitCombo->addItem("Segundos", 1);
 	connect(m_unitCombo, &QComboBox::currentIndexChanged, this, [this]() {
 		saveSettings();
-		if (m_loopRunning) setLoopRunning(true);
+		if (m_loopRunning) rescheduleLoopTimer();
 	});
 	timeRow->addWidget(m_unitCombo, 1);
 
@@ -221,6 +224,14 @@ SocialMediaDockWidget::SocialMediaDockWidget(QWidget *parent)
 	connect(m_randomCheck, &QCheckBox::toggled, this, [this]() { saveSettings(); });
 	scaleRow->addWidget(m_randomCheck);
 	cLay->addLayout(scaleRow);
+
+	// Clear OBS source status hint (auto-setup info so user never has to configure OBS manually)
+	m_obsSourceInfoLbl = new QLabel(
+		"Fuente OBS 'Durian Social Media': se añade automáticamente a tu escena al iniciar el loop o probar.",
+		ctrlStrip);
+	m_obsSourceInfoLbl->setObjectName("mutedText");
+	m_obsSourceInfoLbl->setWordWrap(true);
+	cLay->addWidget(m_obsSourceInfoLbl);
 	lay->addWidget(ctrlStrip);
 
 	// ── Section 2: Graphics Library (6 Built-in 3D + Custom PNGs) ──
@@ -260,13 +271,15 @@ SocialMediaDockWidget::SocialMediaDockWidget(QWidget *parent)
 	connect(m_statusTimer, &QTimer::timeout, m_statusLabel, &QWidget::hide);
 
 	m_loopTimer = new QTimer(this);
+	m_loopTimer->setSingleShot(true);
 	connect(m_loopTimer, &QTimer::timeout, this, [this]() {
+		if (!m_loopRunning) return;
 		triggerNextAlert();
-		m_nextTriggerMs = QDateTime::currentMSecsSinceEpoch() + static_cast<qint64>(intervalSeconds()) * 1000;
+		rescheduleLoopTimer();
 	});
 
 	m_countdownTimer = new QTimer(this);
-	m_countdownTimer->setInterval(1000);
+	m_countdownTimer->setInterval(500);
 	connect(m_countdownTimer, &QTimer::timeout, this, &SocialMediaDockWidget::updateCountdownBadge);
 
 	m_animTimer = new QTimer(this);
@@ -276,6 +289,7 @@ SocialMediaDockWidget::SocialMediaDockWidget(QWidget *parent)
 	initDefaultGraphics();
 	loadSettings();
 	rebuildCardsUi();
+	updateObsSourceBadge();
 }
 
 SocialMediaDockWidget::~SocialMediaDockWidget()
@@ -470,23 +484,61 @@ int SocialMediaDockWidget::intervalSeconds() const
 	return std::max(dur + 2, val * mult);
 }
 
+void SocialMediaDockWidget::rescheduleLoopTimer()
+{
+	if (!m_loopRunning) return;
+	const int sec = intervalSeconds();
+	m_loopTimer->start(sec * 1000);
+	m_nextTriggerMs = QDateTime::currentMSecsSinceEpoch() + static_cast<qint64>(sec) * 1000;
+	updateCountdownBadge();
+}
+
+void SocialMediaDockWidget::updateObsSourceBadge()
+{
+	if (!m_obsSourceInfoLbl) return;
+	obs_source_t *sceneSrc = obs_frontend_get_current_scene();
+	if (!sceneSrc) {
+		m_obsSourceInfoLbl->setText(
+			"Fuente OBS: se añadirá automáticamente en cuanto haya una escena activa.");
+		return;
+	}
+	const QString sceneName = QString::fromUtf8(obs_source_get_name(sceneSrc));
+	obs_scene_t *scene = obs_scene_from_source(sceneSrc);
+	const bool present = scene && obs_scene_find_source(scene, social_media::kDefaultSourceName) != nullptr;
+	obs_source_release(sceneSrc);
+
+	const int effSec = intervalSeconds();
+	const int durSec = m_durationSpin ? m_durationSpin->value() : 6;
+	if (present) {
+		m_obsSourceInfoLbl->setStyleSheet("color: #2EB67D; font-size: 11px; font-weight: 600;");
+		m_obsSourceInfoLbl->setText(
+			QStringLiteral("✓ Fuente 'Durian Social Media' lista en '%1' (cada %2s, visible %3s)")
+				.arg(sceneName)
+				.arg(effSec)
+				.arg(durSec));
+	} else {
+		m_obsSourceInfoLbl->setStyleSheet("color: #8E94A3; font-size: 11px;");
+		m_obsSourceInfoLbl->setText(
+			QStringLiteral("Al pulsar 'Iniciar Loop' o 'Probar' se añade automáticamente a '%1'.").arg(sceneName));
+	}
+}
+
 void SocialMediaDockWidget::setLoopRunning(bool running)
 {
 	m_loopRunning = running;
 	if (running) {
-		social_media::ensureInCurrentScene(nullptr);
-		const int sec = intervalSeconds();
-		m_loopTimer->start(sec * 1000);
-		m_nextTriggerMs = QDateTime::currentMSecsSinceEpoch() + static_cast<qint64>(sec) * 1000;
-		m_countdownTimer->start();
+		QString injMsg;
+		social_media::ensureInCurrentScene(&injMsg);
+		updateObsSourceBadge();
 
 		m_loopBtn->setText("Pausar Loop");
 		ui::setWidgetRole(m_loopBtn, QStringLiteral("btnDanger"));
 		m_loopBtn->setIcon(ui::svgIcon(ui::icons::kStop, QColor("#FFD8D9"), 12));
-		updateCountdownBadge();
 
-		// Fire first alert right away so the streamer sees it working immediately!
+		m_countdownTimer->start();
+		// Fire first alert right away so the streamer sees it live immediately, then schedule next!
 		triggerNextAlert();
+		rescheduleLoopTimer();
 	} else {
 		m_loopTimer->stop();
 		m_countdownTimer->stop();
@@ -532,7 +584,12 @@ void SocialMediaDockWidget::triggerNextAlert()
 void SocialMediaDockWidget::triggerAlertByIndex(int index)
 {
 	if (index < 0 || index >= m_items.size()) return;
-	social_media::ensureInCurrentScene(nullptr);
+	QString err;
+	if (!social_media::ensureInCurrentScene(&err)) {
+		flashStatus(err, true);
+		return;
+	}
+	updateObsSourceBadge();
 	startAlertAnimation(m_items[index]);
 	flashStatus(QString("Mostrando alerta: %1").arg(m_items[index].name));
 }

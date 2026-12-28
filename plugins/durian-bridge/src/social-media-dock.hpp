@@ -67,6 +67,8 @@ private:
 	void rebuildCardsUi();
 
 	void setLoopRunning(bool running);
+	void rescheduleLoopTimer();
+	void updateObsSourceBadge();
 	void startAlertAnimation(const SocialGraphicItem &item);
 	void renderAnimationFrame();
 	void updateCountdownBadge();
@@ -79,6 +81,7 @@ private:
 
 	// Header & loop controls
 	QLabel *m_statusPill = nullptr;
+	QLabel *m_obsSourceInfoLbl = nullptr;
 	QPushButton *m_loopBtn = nullptr;
 	QSpinBox *m_intervalSpin = nullptr;
 	QComboBox *m_unitCombo = nullptr; // 0 = Segundos, 1 = Minutos
