@@ -792,47 +792,23 @@ QWidget *OnboardingDialog::buildStepAccounts()
 	ytTop->addWidget(m_ytBadge);
 	ytLay->addLayout(ytTop);
 
-	m_ytDetail = new QLabel("Recibe mensajes y Super Chats en el chat multistream y gestiona tu emisión de YouTube.", ytCard);
+	m_ytDetail = new QLabel("Solo escribe tu @canal o pega el enlace de tu canal de YouTube para recibir el chat en directo (sin API Key).", ytCard);
 	m_ytDetail->setObjectName("mutedText");
 	m_ytDetail->setWordWrap(true);
 	ytLay->addWidget(m_ytDetail);
 
 	auto *ytActRow = new QHBoxLayout();
 	ytActRow->setSpacing(8);
+
+	m_ytUrlEdit = new QLineEdit(ytCard);
+	m_ytUrlEdit->setPlaceholderText("@tu_canal o enlace de YouTube");
+	connect(m_ytUrlEdit, &QLineEdit::returnPressed, this, &OnboardingDialog::startYouTubeConnect);
+	ytActRow->addWidget(m_ytUrlEdit, 1);
+
 	auto *ytBtn = new QPushButton("Conectar YouTube", ytCard);
 	ytBtn->setObjectName("btnYouTube");
 	connect(ytBtn, &QPushButton::clicked, this, &OnboardingDialog::startYouTubeConnect);
 	ytActRow->addWidget(ytBtn);
-
-	m_ytUrlEdit = new QLineEdit(ytCard);
-	m_ytUrlEdit->setPlaceholderText("URL de directo oculto (opcional)");
-	ytActRow->addWidget(m_ytUrlEdit, 1);
-
-	auto *ytDetectBtn = new QPushButton("Detectar chat", ytCard);
-	connect(ytDetectBtn, &QPushButton::clicked, this, [this]() {
-		if (!m_api || !m_api->isEngineReady()) {
-			flashFeedback("El motor local aún se está iniciando", true);
-			return;
-		}
-		QJsonObject body;
-		const QString v = m_ytUrlEdit->text().trimmed();
-		if (!v.isEmpty()) body["videoIdOrUrl"] = v;
-		QNetworkReply *r = m_api->postJson(QStringLiteral("/youtube/broadcast/detect"), body);
-		connect(r, &QNetworkReply::finished, this, [this, r]() {
-			if (r->error() == QNetworkReply::NoError) {
-				const QJsonObject obj = QJsonDocument::fromJson(r->readAll()).object();
-				if (obj.value("ok").toBool(false) && !obj.value("liveChatId").toString().isEmpty()) {
-					flashFeedback("Chat en directo de YouTube detectado y enlazado");
-				} else {
-					flashFeedback("No hay ningún directo activo en YouTube ahora mismo", true);
-				}
-			} else {
-				flashFeedback("Conecta primero tu cuenta de YouTube", true);
-			}
-			r->deleteLater();
-		});
-	});
-	ytActRow->addWidget(ytDetectBtn);
 	ytLay->addLayout(ytActRow);
 	lay->addWidget(ytCard);
 
@@ -1235,10 +1211,11 @@ void OnboardingDialog::pollAccountStatus()
 	connect(twReply, &QNetworkReply::finished, this, [this, twReply]() {
 		if (twReply->error() == QNetworkReply::NoError) {
 			const QJsonObject obj = QJsonDocument::fromJson(twReply->readAll()).object();
-			const QJsonObject user = obj.value("user").toObject();
+			const bool twAuth = obj.value("twitchAuthenticated").toBool(false);
+			const QJsonObject user = obj.value("twitchUser").toObject();
 			const QString login = user.value("login").toString();
 			const QString display = user.value("displayName").toString(login);
-			m_twitchConnected = !login.isEmpty();
+			m_twitchConnected = twAuth && !login.isEmpty();
 
 			if (m_twitchConnected) {
 				m_twitchBadge->setText("Conectado");
@@ -1263,7 +1240,8 @@ void OnboardingDialog::pollAccountStatus()
 				const QJsonObject u = obj.value("user").toObject();
 				const QString chTitle = u.value("displayName").toString(
 					u.value("login").toString("Canal conectado"));
-				const QString mode = obj.value("authMode").toString() == "oauth" ? "OAuth 2.0" : "API Key";
+				const QString rawMode = obj.value("authMode").toString();
+				const QString mode = rawMode == "oauth" ? "OAuth 2.0" : (rawMode == "apikey" ? "API Key" : "Directo");
 				m_ytBadge->setText("Conectado");
 				ui::setWidgetRole(m_ytBadge, QStringLiteral("pillOk"));
 				m_ytDetail->setText(QString("Canal de YouTube: %1 (%2)").arg(chTitle, mode));
@@ -1365,27 +1343,29 @@ void OnboardingDialog::startYouTubeConnect()
 		return;
 	}
 
-	flashFeedback("Iniciando conexión con YouTube Live...");
-	QNetworkReply *reply = m_api->postJson(QStringLiteral("/auth/youtube/start"), QJsonObject{});
+	const QString handle = m_ytUrlEdit ? m_ytUrlEdit->text().trimmed() : QString();
+	if (handle.isEmpty()) {
+		flashFeedback("Escribe tu @canal o pega el enlace de tu canal de YouTube arriba", true);
+		if (m_ytUrlEdit) m_ytUrlEdit->setFocus();
+		return;
+	}
+
+	flashFeedback("Conectando tu canal de YouTube Live (sin API Key)...");
+	QJsonObject body{{"channelHandleOrId", handle}};
+	QNetworkReply *reply = m_api->postJson(QStringLiteral("/auth/youtube/quick-connect"), body);
 	connect(reply, &QNetworkReply::finished, this, [this, reply]() {
 		const QByteArray raw = reply->readAll();
-		const auto err = reply->error();
+		const bool ok = (reply->error() == QNetworkReply::NoError);
 		reply->deleteLater();
 
-		const QJsonObject obj = QJsonDocument::fromJson(raw).object();
-		const QString authUrl = obj.value("authUrl").toString();
-		if (err == QNetworkReply::NoError && !authUrl.isEmpty()) {
-			QDesktopServices::openUrl(QUrl(authUrl));
-			flashFeedback("Abriendo inicio de sesión de Google / YouTube en tu navegador...");
-			return;
-		}
-
-		// Missing Google OAuth Client ID/Secret -> open native Durian: Configuración dock inside OBS (zero web redirect!)
-		if (m_callbacks.onOpenConfig) {
-			m_callbacks.onOpenConfig();
-			flashFeedback("Panel nativo 'Durian: Configuración' abierto en OBS (usa Conexión rápida @canal + API Key o Google OAuth)");
+		if (ok) {
+			pollAccountStatus();
+			flashFeedback("¡Canal de YouTube conectado correctamente! Ya recibirás el chat en directo.");
 		} else {
-			flashFeedback("Abre 'Durian: Configuración' en OBS para conectar YouTube", true);
+			const QJsonObject obj = QJsonDocument::fromJson(raw).object();
+			const QString msg = obj.value("message").toString(
+				obj.value("error").toString("No se encontró ese canal de YouTube. Prueba con @TuCanal."));
+			flashFeedback(msg, true);
 		}
 	});
 }
