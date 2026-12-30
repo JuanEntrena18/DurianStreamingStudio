@@ -506,7 +506,7 @@ StatsDockWidget::StatsDockWidget(DurianApiClient *api, QWidget *parent)
 	  m_api(api)
 {
 	setProperty("durianRoot", true);
-	setMinimumSize(270, 320);
+	setMinimumSize(210, 180);
 	setStyleSheet(ui::consoleBaseStyleSheet());
 
 	auto *outer = new QVBoxLayout(this);
@@ -520,6 +520,9 @@ StatsDockWidget::StatsDockWidget(DurianApiClient *api, QWidget *parent)
 	hLay->setContentsMargins(10, 8, 10, 8);
 	hLay->setSpacing(5);
 
+	auto *icLbl = new QLabel(header);
+	icLbl->setPixmap(ui::svgIcon(ui::icons::kChart, QColor("#D4A72C"), 14).pixmap(14, 14));
+	hLay->addWidget(icLbl);
 	auto *title = new QLabel("Estadísticas", header);
 	title->setObjectName("dockTitle");
 	hLay->addWidget(title);

@@ -15,6 +15,8 @@
 #include <QNetworkReply>
 #include <QRandomGenerator>
 #include <QStyle>
+#include <QFrame>
+#include <QScrollArea>
 #include <QVBoxLayout>
 
 namespace durian {
@@ -22,7 +24,7 @@ namespace durian {
 GiveawayDockWidget::GiveawayDockWidget(DurianApiClient *api, QWidget *parent) : QWidget(parent), m_api(api)
 {
 	setProperty("durianRoot", true);
-	setMinimumSize(260, 300);
+	setMinimumSize(210, 180);
 
 	setStyleSheet(
 		ui::consoleBaseStyleSheet() +
@@ -44,6 +46,9 @@ GiveawayDockWidget::GiveawayDockWidget(DurianApiClient *api, QWidget *parent) : 
 	m_stateBadge->setObjectName("pillIdle");
 	hLay->addWidget(m_stateBadge);
 
+	auto *icLbl = new QLabel(header);
+	icLbl->setPixmap(ui::svgIcon(ui::icons::kGift, QColor("#D4A72C"), 14).pixmap(14, 14));
+	hLay->addWidget(icLbl);
 	auto *title = new QLabel("Sorteos", header);
 	title->setObjectName("dockTitle");
 	hLay->addWidget(title);
@@ -124,7 +129,12 @@ GiveawayDockWidget::GiveawayDockWidget(DurianApiClient *api, QWidget *parent) : 
 	m_list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 	lay->addWidget(m_list, 1);
 
-	outer->addWidget(body, 1);
+	auto *scroll = new QScrollArea(this);
+	scroll->setFrameShape(QFrame::NoFrame);
+	scroll->setWidgetResizable(true);
+	scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	scroll->setWidget(body);
+	outer->addWidget(scroll, 1);
 
 	// Status toast
 	m_statusLabel = new QLabel(this);

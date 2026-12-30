@@ -74,7 +74,7 @@ StreamManagerDockWidget::StreamManagerDockWidget(DurianApiClient *api, std::func
 	  m_onToggleTransparentChat(std::move(onToggleTransparentChat))
 {
 	setProperty("durianRoot", true);
-	setMinimumSize(255, 320);
+	setMinimumSize(210, 180);
 
 	setStyleSheet(
 		ui::consoleBaseStyleSheet() +

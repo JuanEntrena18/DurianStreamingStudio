@@ -24,7 +24,7 @@ namespace durian {
 CommandsDockWidget::CommandsDockWidget(DurianApiClient *api, QWidget *parent) : QWidget(parent), m_api(api)
 {
 	setProperty("durianRoot", true);
-	setMinimumSize(270, 320);
+	setMinimumSize(210, 180);
 	setStyleSheet(
 		ui::consoleBaseStyleSheet() +
 		"QLabel#cmdTrigger { color: #F7E19C; font-size: 13px; font-weight: 700; }"
@@ -43,6 +43,9 @@ CommandsDockWidget::CommandsDockWidget(DurianApiClient *api, QWidget *parent) : 
 	hLay->setContentsMargins(10, 8, 10, 8);
 	hLay->setSpacing(6);
 
+	auto *icLbl = new QLabel(header);
+	icLbl->setPixmap(ui::svgIcon(ui::icons::kTerminal, QColor("#D4A72C"), 14).pixmap(14, 14));
+	hLay->addWidget(icLbl);
 	auto *title = new QLabel("Comandos", header);
 	title->setObjectName("dockTitle");
 	hLay->addWidget(title);

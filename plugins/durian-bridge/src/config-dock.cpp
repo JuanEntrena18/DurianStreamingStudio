@@ -51,7 +51,7 @@ ConfigDockWidget::ConfigDockWidget(EngineManager *engine, DurianApiClient *api, 
 	  m_callbacks(std::move(callbacks))
 {
 	setProperty("durianRoot", true);
-	setMinimumSize(280, 340);
+	setMinimumSize(210, 180);
 
 	setStyleSheet(
 		ui::consoleBaseStyleSheet() +
@@ -77,6 +77,9 @@ ConfigDockWidget::ConfigDockWidget(EngineManager *engine, DurianApiClient *api, 
 	hLay->setContentsMargins(10, 8, 10, 8);
 	hLay->setSpacing(6);
 
+	auto *icLbl = new QLabel(header);
+	icLbl->setPixmap(ui::svgIcon(ui::icons::kSettings, QColor("#D4A72C"), 14).pixmap(14, 14));
+	hLay->addWidget(icLbl);
 	auto *title = new QLabel("Configuración", header);
 	title->setObjectName("dockTitle");
 	hLay->addWidget(title);

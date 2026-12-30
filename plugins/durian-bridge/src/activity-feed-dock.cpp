@@ -255,7 +255,7 @@ ActivityFeedDockWidget::ActivityFeedDockWidget(DurianApiClient *api, QWidget *pa
 	  m_api(api)
 {
 	setProperty("durianRoot", true);
-	setMinimumSize(255, 280);
+	setMinimumSize(210, 180);
 	setStyleSheet(ui::consoleBaseStyleSheet());
 
 	m_model = new ActivityFeedModel(this);
@@ -277,6 +277,9 @@ ActivityFeedDockWidget::ActivityFeedDockWidget(DurianApiClient *api, QWidget *pa
 	m_liveDot->setObjectName("pillWarn");
 	hLay->addWidget(m_liveDot);
 
+	auto *icLbl = new QLabel(header);
+	icLbl->setPixmap(ui::svgIcon(ui::icons::kBolt, QColor("#D4A72C"), 14).pixmap(14, 14));
+	hLay->addWidget(icLbl);
 	auto *title = new QLabel("Actividad", header);
 	title->setObjectName("dockTitle");
 	hLay->addWidget(title);

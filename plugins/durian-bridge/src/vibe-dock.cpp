@@ -15,6 +15,8 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QStyle>
+#include <QFrame>
+#include <QScrollArea>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -134,7 +136,7 @@ VibeDockWidget::VibeDockWidget(VibeFrameTap *vibeTap, std::function<void()> onOp
 	  m_onOpenWebVibe(std::move(onOpenWebVibe))
 {
 	setProperty("durianRoot", true);
-	setMinimumSize(260, 270);
+	setMinimumSize(210, 180);
 	setStyleSheet(ui::consoleBaseStyleSheet());
 
 	auto *outer = new QVBoxLayout(this);
@@ -151,6 +153,9 @@ VibeDockWidget::VibeDockWidget(VibeFrameTap *vibeTap, std::function<void()> onOp
 	m_stateBadge->setObjectName("pillIdle");
 	hLay->addWidget(m_stateBadge);
 
+	auto *icLbl = new QLabel(header);
+	icLbl->setPixmap(ui::svgIcon(ui::icons::kEye, QColor("#D4A72C"), 14).pixmap(14, 14));
+	hLay->addWidget(icLbl);
 	auto *title = new QLabel("Vibe Daemons", header);
 	title->setObjectName("dockTitle");
 	hLay->addWidget(title);
@@ -204,7 +209,12 @@ VibeDockWidget::VibeDockWidget(VibeFrameTap *vibeTap, std::function<void()> onOp
 	lay->addWidget(webBtn);
 
 	lay->addStretch(1);
-	outer->addWidget(body, 1);
+	auto *scroll = new QScrollArea(this);
+	scroll->setFrameShape(QFrame::NoFrame);
+	scroll->setWidgetResizable(true);
+	scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	scroll->setWidget(body);
+	outer->addWidget(scroll, 1);
 
 	m_pollTimer = new QTimer(this);
 	m_pollTimer->setInterval(500);

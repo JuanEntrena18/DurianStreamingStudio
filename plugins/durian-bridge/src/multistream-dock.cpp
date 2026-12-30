@@ -38,7 +38,7 @@ MultistreamDockWidget::MultistreamDockWidget(MultistreamManager *manager, QWidge
 	  m_manager(manager)
 {
 	setProperty("durianRoot", true);
-	setMinimumSize(260, 240);
+	setMinimumSize(210, 180);
 	setStyleSheet(ui::consoleBaseStyleSheet());
 
 	auto *outer = new QVBoxLayout(this);
@@ -53,6 +53,9 @@ MultistreamDockWidget::MultistreamDockWidget(MultistreamManager *manager, QWidge
 	headerRow->setSpacing(6);
 	auto *titleCol = new QVBoxLayout();
 	titleCol->setSpacing(1);
+	auto *icLbl = new QLabel(header);
+	icLbl->setPixmap(ui::svgIcon(ui::icons::kBroadcast, QColor("#D4A72C"), 15).pixmap(15, 15));
+	headerRow->addWidget(icLbl);
 	auto *title = new QLabel("Multistream RTMP", header);
 	title->setObjectName("dockTitle");
 	titleCol->addWidget(title);

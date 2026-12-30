@@ -96,6 +96,32 @@ constexpr const char *kTwitch = "<path d='M4 3h17v11l-4 4h-4l-3 3v-3H6l-2-2V3zm1
 constexpr const char *kYouTube = "<path d='M21.8 8.2a2.6 2.6 0 0 0-1.8-1.9C18.3 5.8 12 5.8 12 5.8s-6.3 0-8 .5a2.6 2.6 0 0 0-1.8 1.9C1.7 9.9 1.7 12 1.7 12s0 2.1.5 3.8a2.6 2.6 0 0 0 1.8 1.9c1.7.5 8 .5 8 .5s6.3 0 8-.5a2.6 2.6 0 0 0 1.8-1.9c.5-1.7.5-3.8.5-3.8s0-2.1-.5-3.8z' fill='currentColor'/>"
 				 "<polygon points='10,9.2 15.6,12 10,14.8' fill='#111216'/>";
 constexpr const char *kKick = "<path d='M4 3h5v6h2V7h2V5h2V3h5v5h-2v2h-2v4h2v2h2v5h-5v-2h-2v-2h-2v-2H9v6H4V3z' fill='currentColor'/>";
+constexpr const char *kGift = "<polyline points='20 12 20 22 4 22 4 12' fill='none' stroke='currentColor' stroke-width='2' stroke-linejoin='round'/>"
+			      "<rect x='2' y='7' width='20' height='5' fill='none' stroke='currentColor' stroke-width='2' stroke-linejoin='round'/>"
+			      "<line x1='12' y1='22' x2='12' y2='7' stroke='currentColor' stroke-width='2'/>"
+			      "<path d='M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7zM12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z' fill='none' stroke='currentColor' stroke-width='2'/>";
+constexpr const char *kSpark = "<path d='M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8z' fill='none' stroke='currentColor' stroke-width='2' stroke-linejoin='round'/>";
+constexpr const char *kChart = "<line x1='18' y1='20' x2='18' y2='10' stroke='currentColor' stroke-width='2.2' stroke-linecap='round'/>"
+			       "<line x1='12' y1='20' x2='12' y2='4' stroke='currentColor' stroke-width='2.2' stroke-linecap='round'/>"
+			       "<line x1='6' y1='20' x2='6' y2='14' stroke='currentColor' stroke-width='2.2' stroke-linecap='round'/>";
+constexpr const char *kBroadcast = "<path d='M4.9 19.1C1 15.2 1 8.8 4.9 4.9M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5M19.1 4.9c3.9 3.9 3.9 10.3 0 14.2M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round'/>"
+				   "<circle cx='12' cy='12' r='2' fill='currentColor'/>";
+constexpr const char *kMusic = "<path d='M9 18V5l12-2v13' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/>"
+			       "<circle cx='6' cy='18' r='3' fill='none' stroke='currentColor' stroke-width='2'/>"
+			       "<circle cx='18' cy='16' r='3' fill='none' stroke='currentColor' stroke-width='2'/>";
+constexpr const char *kMegaphone = "<path d='M3 11v2a2 2 0 0 0 2 2h2l5 4V5L7 9H5a2 2 0 0 0-2 2z' fill='none' stroke='currentColor' stroke-width='2' stroke-linejoin='round'/>"
+				   "<path d='M16 9a4 4 0 0 1 0 6M19 6.5a7.5 7.5 0 0 1 0 11' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round'/>";
+constexpr const char *kGrid = "<rect x='3' y='3' width='7' height='7' rx='1' fill='none' stroke='currentColor' stroke-width='2'/>"
+			      "<rect x='14' y='3' width='7' height='7' rx='1' fill='none' stroke='currentColor' stroke-width='2'/>"
+			      "<rect x='3' y='14' width='7' height='7' rx='1' fill='none' stroke='currentColor' stroke-width='2'/>"
+			      "<rect x='14' y='14' width='7' height='7' rx='1' fill='none' stroke='currentColor' stroke-width='2'/>";
+constexpr const char *kDownload = "<path d='M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round'/>"
+				  "<polyline points='7 10 12 15 17 10' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/>"
+				  "<line x1='12' y1='15' x2='12' y2='3' stroke='currentColor' stroke-width='2' stroke-linecap='round'/>";
+constexpr const char *kTerminal = "<polyline points='4 17 10 11 4 5' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/>"
+				  "<line x1='12' y1='19' x2='20' y2='19' stroke='currentColor' stroke-width='2' stroke-linecap='round'/>";
+constexpr const char *kSettings = "<circle cx='12' cy='12' r='3' fill='none' stroke='currentColor' stroke-width='2'/>"
+				  "<path d='M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z' fill='none' stroke='currentColor' stroke-width='1.8'/>";
 } // namespace icons
 
 class DurianToast : public QLabel {

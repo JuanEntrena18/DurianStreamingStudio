@@ -30,6 +30,8 @@
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QUrl>
+#include <QFrame>
+#include <QScrollArea>
 #include <QVBoxLayout>
 
 #ifdef _WIN32
@@ -94,7 +96,7 @@ QString slugifyTitle(const QString &title)
 SparkDockWidget::SparkDockWidget(EngineManager *engine, QWidget *parent) : QWidget(parent), m_engine(engine)
 {
 	setProperty("durianRoot", true);
-	setMinimumSize(300, 420);
+	setMinimumSize(210, 200);
 	setStyleSheet(
 		ui::consoleBaseStyleSheet() +
 		"QPushButton#chipBtn { background: #181A20; color: #C7CBD6; border: 1px solid #262933; "
@@ -119,6 +121,9 @@ SparkDockWidget::SparkDockWidget(EngineManager *engine, QWidget *parent) : QWidg
 
 	auto *titleCol = new QVBoxLayout();
 	titleCol->setSpacing(1);
+	auto *icLbl = new QLabel(header);
+	icLbl->setPixmap(ui::svgIcon(ui::icons::kSpark, QColor("#D4A72C"), 14).pixmap(14, 14));
+	hLay->addWidget(icLbl);
 	auto *title = new QLabel("Durian Spark", header);
 	title->setObjectName("dockTitle");
 	titleCol->addWidget(title);
@@ -365,7 +370,12 @@ SparkDockWidget::SparkDockWidget(EngineManager *engine, QWidget *parent) : QWidg
 	libActRow->addWidget(m_deleteBtn);
 	lay->addLayout(libActRow);
 
-	outer->addWidget(body, 1);
+	auto *scroll = new QScrollArea(this);
+	scroll->setFrameShape(QFrame::NoFrame);
+	scroll->setWidgetResizable(true);
+	scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	scroll->setWidget(body);
+	outer->addWidget(scroll, 1);
 
 	// Status bar
 	m_statusLabel = new QLabel(this);

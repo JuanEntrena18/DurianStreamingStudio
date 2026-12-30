@@ -14,6 +14,8 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QStyle>
+#include <QFrame>
+#include <QScrollArea>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -100,7 +102,7 @@ void PredictionBarWidget::paintEvent(QPaintEvent *)
 PredictionDockWidget::PredictionDockWidget(DurianApiClient *api, QWidget *parent) : QWidget(parent), m_api(api)
 {
 	setProperty("durianRoot", true);
-	setMinimumSize(260, 310);
+	setMinimumSize(210, 180);
 
 	setStyleSheet(
 		ui::consoleBaseStyleSheet() +
@@ -122,6 +124,9 @@ PredictionDockWidget::PredictionDockWidget(DurianApiClient *api, QWidget *parent
 	m_stateBadge->setObjectName("pillIdle");
 	hLay->addWidget(m_stateBadge);
 
+	auto *icLbl = new QLabel(header);
+	icLbl->setPixmap(ui::svgIcon(ui::icons::kStar, QColor("#D4A72C"), 14).pixmap(14, 14));
+	hLay->addWidget(icLbl);
 	auto *title = new QLabel("Predicciones", header);
 	title->setObjectName("dockTitle");
 	hLay->addWidget(title);
@@ -204,7 +209,12 @@ PredictionDockWidget::PredictionDockWidget(DurianApiClient *api, QWidget *parent
 	lay->addWidget(m_resetBtn);
 
 	lay->addStretch(1);
-	outer->addWidget(body, 1);
+	auto *scroll = new QScrollArea(this);
+	scroll->setFrameShape(QFrame::NoFrame);
+	scroll->setWidgetResizable(true);
+	scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	scroll->setWidget(body);
+	outer->addWidget(scroll, 1);
 
 	m_statusLabel = new QLabel(this);
 	m_statusLabel->setAlignment(Qt::AlignCenter);

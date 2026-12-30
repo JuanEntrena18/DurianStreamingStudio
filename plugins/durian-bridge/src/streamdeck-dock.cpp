@@ -11,18 +11,117 @@
 #include "streamdeck-bridge.hpp"
 
 #include <QDesktopServices>
+#include <QDir>
 #include <QFrame>
 #include <QHBoxLayout>
+#include <QImage>
 #include <QJsonObject>
 #include <QLinearGradient>
 #include <QPainter>
+#include <QPainterPath>
 #include <QScrollArea>
+#include <QStandardPaths>
 #include <QUrl>
 
 #include <algorithm>
 #include <cmath>
 
 namespace durian {
+
+namespace {
+
+struct SdIconSpec {
+	const char *fileName;
+	const char *label;
+	const char *svgPath;
+	const char *accentHex;
+};
+
+bool exportStreamDeckIconPack(QString *outDirPath, int *outCount)
+{
+	const QString docs = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+	const QString targetDir = QDir(docs.isEmpty() ? QDir::homePath() : docs)
+					  .filePath(QStringLiteral("DurianOBS_StreamDeck_Icons"));
+	QDir dir;
+	if (!dir.mkpath(targetDir)) return false;
+
+	static const SdIconSpec kPack[] = {
+		{"01_directo_onair.png", "ON AIR", ui::icons::kBroadcast, "#E5484D"},
+		{"02_grabar_rec.png", "GRABAR", ui::icons::kRecord, "#E5484D"},
+		{"03_microfono_on.png", "MIC ON", ui::icons::kMicOn, "#2EB67D"},
+		{"04_microfono_mute.png", "MIC MUTE", ui::icons::kMicOff, "#E5484D"},
+		{"05_audio_pc.png", "AUDIO PC", ui::icons::kSpeakerOn, "#4EA1F3"},
+		{"06_audio_ducking.png", "DUCKING", ui::icons::kDucking, "#D4A72C"},
+		{"07_chat_overlay.png", "CHAT HUD", ui::icons::kChat, "#D4A72C"},
+		{"08_screen_draw.png", "DRAW GPU", ui::icons::kPen, "#F5A623"},
+		{"09_multistream.png", "MULTI 9:16", ui::icons::kSmartphone, "#4EA1F3"},
+		{"10_social_media.png", "SOCIAL", ui::icons::kMegaphone, "#A970FF"},
+		{"11_overlays.png", "OVERLAYS", ui::icons::kLayers, "#D4A72C"},
+		{"12_radio_spotify.png", "RADIO FM", ui::icons::kMusic, "#1DB954"},
+		{"13_sorteo_giveaway.png", "SORTEO", ui::icons::kGift, "#F5C542"},
+		{"14_twitch.png", "TWITCH", ui::icons::kTwitch, "#9146FF"},
+		{"15_youtube.png", "YOUTUBE", ui::icons::kYouTube, "#FF3B3F"},
+		{"16_kick.png", "KICK", ui::icons::kKick, "#53FC18"},
+	};
+
+	int saved = 0;
+	for (const auto &spec : kPack) {
+		QImage img(144, 144, QImage::Format_ARGB32_Premultiplied);
+		img.fill(Qt::transparent);
+
+		QPainter p(&img);
+		p.setRenderHint(QPainter::Antialiasing, true);
+		p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+
+		const QColor accent(spec.accentHex);
+
+		// Matte Durian Obsidian key background
+		QPainterPath bg;
+		bg.addRoundedRect(QRectF(4, 4, 136, 136), 20.0, 20.0);
+		QLinearGradient grad(0, 4, 0, 140);
+		grad.setColorAt(0.0, QColor("#1D2029"));
+		grad.setColorAt(1.0, QColor("#0E1015"));
+		p.fillPath(bg, grad);
+
+		// Subtle colored radial aura behind glyph
+		QRadialGradient aura(72, 58, 54);
+		QColor auraCol = accent;
+		auraCol.setAlpha(46);
+		aura.setColorAt(0.0, auraCol);
+		aura.setColorAt(1.0, Qt::transparent);
+		p.fillPath(bg, aura);
+
+		// Crisp semantic rim border
+		QColor rim = accent;
+		rim.setAlpha(185);
+		p.setPen(QPen(rim, 3.0));
+		p.drawPath(bg);
+
+		// Top specular hairline
+		p.setPen(QPen(QColor(255, 255, 255, 36), 1.5));
+		p.drawLine(QPointF(26, 7), QPointF(118, 7));
+
+		// Centered crisp vector glyph (64x64)
+		const QPixmap glyph = ui::svgIcon(spec.svgPath, accent, 64).pixmap(64, 64);
+		p.drawPixmap(40, 22, glyph);
+
+		// Clean broadcast key label
+		p.setPen(QColor("#F2EDE4"));
+		p.setFont(QFont("Segoe UI", 13, QFont::Bold));
+		p.drawText(QRectF(8, 96, 128, 36), Qt::AlignCenter, QString::fromUtf8(spec.label));
+		p.end();
+
+		if (img.save(QDir(targetDir).filePath(QString::fromLatin1(spec.fileName)), "PNG")) {
+			++saved;
+		}
+	}
+
+	if (outDirPath) *outDirPath = targetDir;
+	if (outCount) *outCount = saved;
+	return saved > 0;
+}
+
+} // namespace
 
 // Smooth Broadcast VU Peak + Magnitude Bar (Green -> Durian Gold -> Tally Red)
 class VuBarWidget : public QWidget {
@@ -92,7 +191,7 @@ StreamDeckDockWidget::StreamDeckDockWidget(StreamDeckBridge *bridge, QWidget *pa
 	  m_bridge(bridge)
 {
 	setProperty("durianRoot", true);
-	setMinimumSize(290, 360);
+	setMinimumSize(210, 180);
 	setStyleSheet(ui::consoleBaseStyleSheet());
 
 	auto *outer = new QVBoxLayout(this);
@@ -105,6 +204,10 @@ StreamDeckDockWidget::StreamDeckDockWidget(StreamDeckBridge *bridge, QWidget *pa
 	auto *hLay = new QHBoxLayout(header);
 	hLay->setContentsMargins(10, 8, 10, 8);
 	hLay->setSpacing(6);
+
+	auto *icLbl = new QLabel(header);
+	icLbl->setPixmap(ui::svgIcon(ui::icons::kGrid, QColor("#D4A72C"), 15).pixmap(15, 15));
+	hLay->addWidget(icLbl);
 
 	auto *titleCol = new QVBoxLayout();
 	titleCol->setSpacing(1);
@@ -179,6 +282,21 @@ StreamDeckDockWidget::StreamDeckDockWidget(StreamDeckBridge *bridge, QWidget *pa
 		flashStatus(msg, !ok);
 	});
 	sLay->addWidget(profileBtn);
+
+	auto *iconPackBtn = new QPushButton("3. Exportar pack de iconos (16 PNG 144×144)", setupStrip);
+	iconPackBtn->setIcon(ui::svgIcon(ui::icons::kDownload, QColor("#D4A72C"), 14));
+	iconPackBtn->setMinimumHeight(28);
+	connect(iconPackBtn, &QPushButton::clicked, this, [this]() {
+		QString outDir;
+		int count = 0;
+		if (exportStreamDeckIconPack(&outDir, &count)) {
+			QDesktopServices::openUrl(QUrl::fromLocalFile(outDir));
+			flashStatus(QStringLiteral("✓ %1 iconos 144×144 exportados en %2").arg(count).arg(outDir));
+		} else {
+			flashStatus("No se pudo exportar el pack de iconos de Stream Deck", true);
+		}
+	});
+	sLay->addWidget(iconPackBtn);
 
 	auto *wsRow = new QHBoxLayout();
 	wsRow->setSpacing(6);

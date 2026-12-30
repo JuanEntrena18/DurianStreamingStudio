@@ -510,7 +510,7 @@ OverlaysDockWidget::OverlaysDockWidget(EngineManager *engine, DurianApiClient *a
 	  m_onOpenWebGallery(std::move(onOpenWebGallery))
 {
 	setProperty("durianRoot", true);
-	setMinimumSize(280, 340);
+	setMinimumSize(210, 180);
 	setStyleSheet(ui::consoleBaseStyleSheet());
 
 	m_model = new OverlayCatalogModel(this);
@@ -528,6 +528,9 @@ OverlaysDockWidget::OverlaysDockWidget(EngineManager *engine, DurianApiClient *a
 	hLay->setContentsMargins(10, 8, 10, 8);
 	hLay->setSpacing(6);
 
+	auto *icLbl = new QLabel(header);
+	icLbl->setPixmap(ui::svgIcon(ui::icons::kLayers, QColor("#D4A72C"), 14).pixmap(14, 14));
+	hLay->addWidget(icLbl);
 	auto *title = new QLabel("Overlays", header);
 	title->setObjectName("dockTitle");
 	hLay->addWidget(title);

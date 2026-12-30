@@ -65,7 +65,7 @@ SocialMediaDockWidget::SocialMediaDockWidget(QWidget *parent)
 {
 	Q_INIT_RESOURCE(resources);
 	setProperty("durianRoot", true);
-	setMinimumSize(290, 380);
+	setMinimumSize(210, 180);
 	setStyleSheet(ui::consoleBaseStyleSheet());
 
 	auto *outer = new QVBoxLayout(this);
@@ -81,6 +81,9 @@ SocialMediaDockWidget::SocialMediaDockWidget(QWidget *parent)
 
 	auto *titleCol = new QVBoxLayout();
 	titleCol->setSpacing(1);
+	auto *icLbl = new QLabel(header);
+	icLbl->setPixmap(ui::svgIcon(ui::icons::kMegaphone, QColor("#D4A72C"), 14).pixmap(14, 14));
+	hLay->addWidget(icLbl);
 	auto *title = new QLabel("Social Media", header);
 	title->setObjectName("dockTitle");
 	titleCol->addWidget(title);

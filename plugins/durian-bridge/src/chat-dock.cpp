@@ -285,7 +285,7 @@ MultistreamChatDockWidget::MultistreamChatDockWidget(DurianApiClient *api,
 	  m_onToggleTransparentChat(std::move(onToggleTransparentChat))
 {
 	setProperty("durianRoot", true);
-	setMinimumSize(270, 320);
+	setMinimumSize(210, 180);
 	setStyleSheet(ui::consoleBaseStyleSheet());
 
 	m_model = new ChatMessageModel(this);
@@ -307,6 +307,9 @@ MultistreamChatDockWidget::MultistreamChatDockWidget(DurianApiClient *api,
 	m_liveDot->setObjectName("pillWarn");
 	hLay->addWidget(m_liveDot);
 
+	auto *icLbl = new QLabel(header);
+	icLbl->setPixmap(ui::svgIcon(ui::icons::kChat, QColor("#D4A72C"), 14).pixmap(14, 14));
+	hLay->addWidget(icLbl);
 	auto *title = new QLabel("Chat multistream", header);
 	title->setObjectName("dockTitle");
 	hLay->addWidget(title);

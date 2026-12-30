@@ -17,6 +17,8 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QScreen>
+#include <QFrame>
+#include <QScrollArea>
 #include <QVBoxLayout>
 
 #include <cmath>
@@ -243,7 +245,7 @@ private:
 // ── Embedded 16:9 Drawing Pad inside the Dock ──
 ScreenDrawPad::ScreenDrawPad(QWidget *parent) : QWidget(parent)
 {
-	setMinimumSize(240, 145);
+	setMinimumSize(180, 100);
 	setCursor(Qt::CrossCursor);
 }
 
@@ -345,7 +347,7 @@ ScreenDrawDockWidget::ScreenDrawDockWidget(QWidget *parent)
 	  m_offscreen(screen_draw::kCanvasWidth, screen_draw::kCanvasHeight, QImage::Format_ARGB32_Premultiplied)
 {
 	setProperty("durianRoot", true);
-	setMinimumSize(260, 320);
+	setMinimumSize(210, 180);
 	setStyleSheet(ui::consoleBaseStyleSheet());
 	m_offscreen.fill(Qt::transparent);
 
@@ -362,6 +364,9 @@ ScreenDrawDockWidget::ScreenDrawDockWidget(QWidget *parent)
 
 	auto *titleCol = new QVBoxLayout();
 	titleCol->setSpacing(1);
+	auto *icLbl = new QLabel(header);
+	icLbl->setPixmap(ui::svgIcon(ui::icons::kPen, QColor("#D4A72C"), 14).pixmap(14, 14));
+	hLay->addWidget(icLbl);
 	auto *title = new QLabel("Screen Draw", header);
 	title->setObjectName("dockTitle");
 	titleCol->addWidget(title);
@@ -501,7 +506,12 @@ ScreenDrawDockWidget::ScreenDrawDockWidget(QWidget *parent)
 	m_statusLbl->hide();
 	root->addWidget(m_statusLbl);
 
-	outer->addWidget(body, 1);
+	auto *scroll = new QScrollArea(this);
+	scroll->setFrameShape(QFrame::NoFrame);
+	scroll->setWidgetResizable(true);
+	scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	scroll->setWidget(body);
+	outer->addWidget(scroll, 1);
 
 	m_fadeTimer = new QTimer(this);
 	m_fadeTimer->setInterval(50); // 20 Hz smooth fade
