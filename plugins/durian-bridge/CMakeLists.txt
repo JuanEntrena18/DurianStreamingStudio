@@ -6,7 +6,7 @@ add_library(durian-bridge MODULE)
 add_library(OBS::durian-bridge ALIAS durian-bridge)
 
 set(DURIAN_EDITION "standard" CACHE STRING "Durian Streaming Studio edition (standard, lite, beta)")
-set(DURIAN_VERSION "0.9.0" CACHE STRING "Durian Streaming Studio version")
+set(DURIAN_VERSION "1.0.0-rc.2" CACHE STRING "Durian Streaming Studio version")
 
 target_sources(
   durian-bridge
