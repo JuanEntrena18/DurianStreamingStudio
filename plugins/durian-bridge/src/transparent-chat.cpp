@@ -484,8 +484,12 @@ void ChatCanvasWidget::paintEvent(QPaintEvent *)
 		const OverlayChatItem &item = *entry.first;
 		const double alpha = entry.second;
 
-		const QString platLabel = item.platform == "youtube" ? "YT" : item.platform == "event" ? "★" : "TW";
+		const QString platLabel = item.platform == "youtube" ? "YT"
+					  : item.platform == "kick"  ? "KK"
+					  : item.platform == "event" ? "★"
+								     : "TW";
 		const QColor platBg = item.platform == "youtube" ? QColor(255, 0, 51)
+				      : item.platform == "kick"  ? QColor(83, 252, 24)
 				      : item.platform == "event" ? item.accentColor
 								 : QColor(145, 70, 255);
 
@@ -1110,9 +1114,15 @@ void TransparentChatWindow::handleSseEvent(const QString &ev, const QJsonObject 
 		if (plat.compare("youtube", Qt::CaseInsensitive) == 0) {
 			return QStringLiteral("youtube");
 		}
+		if (plat.compare("kick", Qt::CaseInsensitive) == 0) {
+			return QStringLiteral("kick");
+		}
 		for (const QJsonValue &b : userObj.value("badges").toArray()) {
 			if (b.toString().compare("youtube", Qt::CaseInsensitive) == 0) {
 				return QStringLiteral("youtube");
+			}
+			if (b.toString().compare("kick", Qt::CaseInsensitive) == 0) {
+				return QStringLiteral("kick");
 			}
 		}
 		return QStringLiteral("twitch");
@@ -1128,7 +1138,8 @@ void TransparentChatWindow::handleSseEvent(const QString &ev, const QJsonObject 
 		const QString hexCol = userObj.value("color").toString();
 		item.authorColor = QColor::isValidColorName(hexCol)
 					   ? QColor(hexCol)
-					   : (item.platform == "youtube" ? QColor("#fda4af") : QColor("#c4b5fd"));
+					   : (item.platform == "youtube" ? QColor("#fda4af")
+					      : (item.platform == "kick" ? QColor("#86efac") : QColor("#c4b5fd")));
 		item.text = p.value("text").toString();
 		item.timestampMs = QDateTime::currentMSecsSinceEpoch();
 

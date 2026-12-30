@@ -165,6 +165,7 @@ MultistreamDockWidget::MultistreamDockWidget(MultistreamManager *manager, QWidge
 	m_platformCombo->addItem("TikTok Live (9:16)", "tiktok");
 	m_platformCombo->addItem("Twitch", "twitch");
 	m_platformCombo->addItem("Kick", "kick");
+	m_platformCombo->addItem("Kick Vertical (9:16)", "kick_vertical");
 	m_platformCombo->addItem("RTMP Personalizado", "custom");
 	connect(m_platformCombo, &QComboBox::currentIndexChanged, this, [this](int idx) {
 		if (!m_editingId.isEmpty()) return;
@@ -189,6 +190,10 @@ MultistreamDockWidget::MultistreamDockWidget(MultistreamManager *manager, QWidge
 			m_nameEdit->setText("Kick");
 			m_serverEdit->setText("rtmps://fa723fc1b171.global-contribute.live-video.net/app");
 			if (m_orientationCombo) m_orientationCombo->setCurrentIndex(0);
+		} else if (p == "kick_vertical") {
+			m_nameEdit->setText("Kick Vertical 9:16");
+			m_serverEdit->setText("rtmps://fa723fc1b171.global-contribute.live-video.net/app");
+			if (m_orientationCombo) m_orientationCombo->setCurrentIndex(1);
 		} else {
 			m_nameEdit->setText("Destino RTMP");
 			m_serverEdit->clear();

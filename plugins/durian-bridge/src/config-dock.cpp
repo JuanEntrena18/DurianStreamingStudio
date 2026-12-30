@@ -59,6 +59,8 @@ ConfigDockWidget::ConfigDockWidget(EngineManager *engine, DurianApiClient *api, 
 		"QPushButton#btnTwitch:hover { background: #3B286B; }"
 		"QPushButton#btnYouTube { background: #3A1619; border: 1px solid #E5484D; color: #FFFFFF; font-weight: 700; min-height: 28px; }"
 		"QPushButton#btnYouTube:hover { background: #4F1D21; }"
+		"QPushButton#btnKick { background: #133619; border: 1px solid #53FC18; color: #FFFFFF; font-weight: 700; min-height: 28px; }"
+		"QPushButton#btnKick:hover { background: #1D4F25; }"
 		"QPushButton#btnBmc { background: #332A12; border: 1px solid #D4A72C; color: #FDE68A; font-weight: 700; }"
 		"QPushButton#btnBmc:hover { background: #453816; }"
 		"QPushButton#btnPayPal { background: #12263D; border: 1px solid #2B82D9; color: #DCEEFF; font-weight: 700; }"
@@ -434,6 +436,90 @@ ConfigDockWidget::ConfigDockWidget(EngineManager *engine, DurianApiClient *api, 
 		ytLay->addLayout(ytDetectRow);
 		lay->addWidget(ytCard);
 
+		// 3. Kick.com Card (100% Native 1-Step Connect — Zero API Key)
+		auto *kickCard = new QFrame(content);
+		kickCard->setObjectName("durianStrip");
+		auto *kickLay = new QVBoxLayout(kickCard);
+		kickLay->setContentsMargins(10, 10, 10, 10);
+		kickLay->setSpacing(7);
+
+		auto *kickTop = new QHBoxLayout();
+		auto *kickTitle = new QLabel("Kick.com", kickCard);
+		kickTitle->setObjectName("dockTitle");
+		kickTop->addWidget(kickTitle);
+		kickTop->addStretch(1);
+		m_kickBadge = new QLabel("Desconectado", kickCard);
+		m_kickBadge->setObjectName("pillIdle");
+		kickTop->addWidget(m_kickBadge);
+		kickLay->addLayout(kickTop);
+
+		m_kickDetail = new QLabel("Solo escribe tu canal de Kick para integrar chat en vivo, subs, regalos, raids y espectadores en todos tus overlays.", kickCard);
+		m_kickDetail->setObjectName("mutedText");
+		m_kickDetail->setWordWrap(true);
+		kickLay->addWidget(m_kickDetail);
+
+		m_kickSlugEdit = new QLineEdit(kickCard);
+		m_kickSlugEdit->setPlaceholderText("Tu canal de Kick (ej: jentrena o kick.com/jentrena)");
+		connect(m_kickSlugEdit, &QLineEdit::returnPressed, this, &ConfigDockWidget::connectKick);
+		kickLay->addWidget(m_kickSlugEdit);
+
+		auto *kickBtnRow = new QHBoxLayout();
+		kickBtnRow->setSpacing(6);
+		auto *kickConnectBtn = new QPushButton("Conectar Kick", kickCard);
+		kickConnectBtn->setObjectName("btnKick");
+		connect(kickConnectBtn, &QPushButton::clicked, this, &ConfigDockWidget::connectKick);
+		kickBtnRow->addWidget(kickConnectBtn, 1);
+
+		m_kickLogoutBtn = new QPushButton("Desconectar", kickCard);
+		m_kickLogoutBtn->setObjectName("btnQuiet");
+		m_kickLogoutBtn->hide();
+		connect(m_kickLogoutBtn, &QPushButton::clicked, this, &ConfigDockWidget::logoutKick);
+		kickBtnRow->addWidget(m_kickLogoutBtn);
+
+		auto *kickAdvToggle = new QPushButton("Avanzado", kickCard);
+		kickAdvToggle->setObjectName("btnQuiet");
+		kickBtnRow->addWidget(kickAdvToggle);
+		kickLay->addLayout(kickBtnRow);
+
+		auto *kickAdvBox = new QFrame(kickCard);
+		kickAdvBox->setObjectName("modCard");
+		auto *kickAdvLay = new QVBoxLayout(kickAdvBox);
+		kickAdvLay->setContentsMargins(8, 7, 8, 7);
+		kickAdvLay->setSpacing(5);
+
+		m_kickChatroomEdit = new QLineEdit(kickAdvBox);
+		m_kickChatroomEdit->setPlaceholderText("Chatroom ID manual (opcional, solo si Cloudflare bloquea la consulta)");
+		kickAdvLay->addWidget(m_kickChatroomEdit);
+
+		auto *kickSimRow = new QHBoxLayout();
+		auto *kickKeyBtn = new QPushButton("Stream Key Kick", kickAdvBox);
+		kickKeyBtn->setObjectName("btnQuiet");
+		connect(kickKeyBtn, &QPushButton::clicked, this, [this]() {
+			openUrl(QStringLiteral("https://dashboard.kick.com/channel/stream-key"));
+		});
+		kickSimRow->addWidget(kickKeyBtn);
+
+		auto *kickTestBtn = new QPushButton("Probar mensaje Kick", kickAdvBox);
+		kickTestBtn->setObjectName("btnQuiet");
+		connect(kickTestBtn, &QPushButton::clicked, this, [this]() {
+			if (!m_api || !m_api->isEngineReady()) return;
+			QNetworkReply *r = m_api->postJson(QStringLiteral("/kick/simulate-event"),
+							   QJsonObject{{"type", "chat"}, {"user", "KickFan"}, {"message", "¡Probando chat de Kick en Durian OBS!"}});
+			connect(r, &QNetworkReply::finished, this, [this, r]() {
+				r->deleteLater();
+				flashStatus("✓ Mensaje de prueba enviado desde Kick");
+			});
+		});
+		kickSimRow->addWidget(kickTestBtn, 1);
+		kickAdvLay->addLayout(kickSimRow);
+
+		kickAdvBox->hide();
+		connect(kickAdvToggle, &QPushButton::clicked, this, [kickAdvBox]() {
+			kickAdvBox->setVisible(!kickAdvBox->isVisible());
+		});
+		kickLay->addWidget(kickAdvBox);
+		lay->addWidget(kickCard);
+
 		lay->addStretch(1);
 		m_tabs->addTab(wrapScroll(content, m_tabs), "Cuentas");
 	}
@@ -714,6 +800,28 @@ void ConfigDockWidget::fetchAuthStatus()
 		}
 		ytReply->deleteLater();
 	});
+
+	QNetworkReply *kickReply = m_api->get(QStringLiteral("/kick/status"));
+	connect(kickReply, &QNetworkReply::finished, this, [this, kickReply]() {
+		if (kickReply->error() == QNetworkReply::NoError) {
+			const QJsonObject obj = QJsonDocument::fromJson(kickReply->readAll()).object();
+			const bool auth = obj.value("authenticated").toBool(false);
+			if (auth) {
+				const QJsonObject u = obj.value("user").toObject();
+				const QString name = u.value("displayName").toString(u.value("login").toString("Kick"));
+				const bool wsOk = obj.value("connected").toBool(false);
+				setBadgeState(m_kickBadge, wsOk ? QStringLiteral("Conectado · Live") : QStringLiteral("Conectado"),
+					      QStringLiteral("pillOk"));
+				m_kickDetail->setText(QStringLiteral("Canal Kick: %1 (chat y overlays activos)").arg(name));
+				m_kickLogoutBtn->show();
+			} else {
+				setBadgeState(m_kickBadge, QStringLiteral("Desconectado"), QStringLiteral("pillIdle"));
+				m_kickDetail->setText("Solo escribe tu canal de Kick para integrar chat en vivo, subs, regalos, raids y espectadores en todos tus overlays.");
+				m_kickLogoutBtn->hide();
+			}
+		}
+		kickReply->deleteLater();
+	});
 }
 
 void ConfigDockWidget::saveTwitchCredentials()
@@ -917,6 +1025,48 @@ void ConfigDockWidget::logoutYouTube()
 		r->deleteLater();
 		fetchAuthStatus();
 		flashStatus("Cuenta de YouTube desconectada");
+	});
+}
+
+void ConfigDockWidget::connectKick()
+{
+	if (!m_api || !m_api->isEngineReady()) {
+		flashStatus("Motor local no disponible", true);
+		return;
+	}
+	const QString slug = m_kickSlugEdit ? m_kickSlugEdit->text().trimmed() : QString();
+	if (slug.isEmpty()) {
+		flashStatus("Escribe tu canal de Kick (ej: jentrena)", true);
+		return;
+	}
+	QJsonObject body{{"channelSlug", slug}};
+	if (m_kickChatroomEdit && !m_kickChatroomEdit->text().trimmed().isEmpty()) {
+		body["chatroomId"] = m_kickChatroomEdit->text().trimmed().toInt();
+	}
+	flashStatus("Conectando canal de Kick.com...");
+	QNetworkReply *r = m_api->postJson(QStringLiteral("/auth/kick/connect"), body);
+	connect(r, &QNetworkReply::finished, this, [this, r]() {
+		const QByteArray raw = r->readAll();
+		const bool ok = (r->error() == QNetworkReply::NoError);
+		r->deleteLater();
+		if (ok) {
+			fetchAuthStatus();
+			flashStatus("✓ Canal de Kick.com conectado (chat y overlays activos)");
+		} else {
+			const QJsonObject obj = QJsonDocument::fromJson(raw).object();
+			flashStatus(obj.value("error").toString("No se pudo conectar con Kick.com"), true);
+		}
+	});
+}
+
+void ConfigDockWidget::logoutKick()
+{
+	if (!m_api || !m_api->isEngineReady()) return;
+	QNetworkReply *r = m_api->postJson(QStringLiteral("/auth/kick/logout"), QJsonObject{});
+	connect(r, &QNetworkReply::finished, this, [this, r]() {
+		r->deleteLater();
+		fetchAuthStatus();
+		flashStatus("Cuenta de Kick.com desconectada");
 	});
 }
 

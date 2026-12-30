@@ -341,6 +341,9 @@ OnboardingDialog::OnboardingDialog(EngineManager *engine, DurianApiClient *api, 
 		"QPushButton#btnYouTube { background: #3A1619; border: 1px solid #E5484D; color: #FFFFFF; "
 		"  font-weight: 700; padding: 8px 14px; }"
 		"QPushButton#btnYouTube:hover { background: #4F1D21; }"
+		"QPushButton#btnKick { background: #133619; border: 1px solid #53FC18; color: #FFFFFF; "
+		"  font-weight: 700; padding: 8px 14px; }"
+		"QPushButton#btnKick:hover { background: #1D4F25; }"
 		"QPushButton#btnBmc { background: #332A12; border: 1px solid #D4A72C; color: #FDE68A; "
 		"  font-weight: 700; padding: 7px 12px; border-radius: 5px; }"
 		"QPushButton#btnBmc:hover { background: #453816; color: #FFFFFF; }"
@@ -698,7 +701,7 @@ QWidget *OnboardingDialog::buildStepAccounts()
 	lay->setContentsMargins(0, 0, 0, 0);
 	lay->setSpacing(12);
 
-	auto *title = new QLabel("Conecta Twitch y YouTube Live", page);
+	auto *title = new QLabel("Conecta Twitch, YouTube y Kick", page);
 	title->setObjectName("stepTitle");
 	lay->addWidget(title);
 
@@ -811,6 +814,42 @@ QWidget *OnboardingDialog::buildStepAccounts()
 	ytActRow->addWidget(ytBtn);
 	ytLay->addLayout(ytActRow);
 	lay->addWidget(ytCard);
+
+	// Kick.com Card
+	auto *kickCard = new QFrame(page);
+	kickCard->setObjectName("infoStrip");
+	auto *kickLay = new QVBoxLayout(kickCard);
+	kickLay->setContentsMargins(14, 10, 14, 10);
+	kickLay->setSpacing(7);
+
+	auto *kickTop = new QHBoxLayout();
+	auto *kickName = new QLabel("Kick.com", kickCard);
+	kickName->setObjectName("dockTitle");
+	kickTop->addWidget(kickName);
+	kickTop->addStretch(1);
+	m_kickBadge = new QLabel("Desconectado", kickCard);
+	m_kickBadge->setObjectName("pillIdle");
+	kickTop->addWidget(m_kickBadge);
+	kickLay->addLayout(kickTop);
+
+	m_kickDetail = new QLabel("Escribe tu canal de Kick para recibir el chat en vivo, alertas y estadísticas en tus overlays (sin API Key).", kickCard);
+	m_kickDetail->setObjectName("mutedText");
+	m_kickDetail->setWordWrap(true);
+	kickLay->addWidget(m_kickDetail);
+
+	auto *kickActRow = new QHBoxLayout();
+	kickActRow->setSpacing(8);
+	m_kickSlugEdit = new QLineEdit(kickCard);
+	m_kickSlugEdit->setPlaceholderText("Tu canal de Kick (ej: jentrena o kick.com/jentrena)");
+	connect(m_kickSlugEdit, &QLineEdit::returnPressed, this, &OnboardingDialog::startKickConnect);
+	kickActRow->addWidget(m_kickSlugEdit, 1);
+
+	auto *kickBtn = new QPushButton("Conectar Kick", kickCard);
+	kickBtn->setObjectName("btnKick");
+	connect(kickBtn, &QPushButton::clicked, this, &OnboardingDialog::startKickConnect);
+	kickActRow->addWidget(kickBtn);
+	kickLay->addLayout(kickActRow);
+	lay->addWidget(kickCard);
 
 	auto *refreshRow = new QHBoxLayout();
 	auto *checkNowBtn = new QPushButton("Comprobar estado ahora", page);
@@ -1169,10 +1208,10 @@ void OnboardingDialog::updateStepNavStyles()
 {
 	const bool stepDone[5] = {
 		m_engine && m_engine->isReady(),
-		m_twitchConnected || m_ytConnected,
+		m_twitchConnected || m_ytConnected || m_kickConnected,
 		m_overlayInjected,
 		m_currentStep > 3,
-		m_twitchConnected && m_overlayInjected,
+		(m_twitchConnected || m_ytConnected || m_kickConnected) && m_overlayInjected,
 	};
 
 	for (int i = 0; i < 5; ++i) {
@@ -1253,6 +1292,31 @@ void OnboardingDialog::pollAccountStatus()
 			updateStepNavStyles();
 		}
 		ytReply->deleteLater();
+	});
+
+	QNetworkReply *kickReply = m_api->get(QStringLiteral("/kick/status"));
+	connect(kickReply, &QNetworkReply::finished, this, [this, kickReply]() {
+		if (kickReply->error() == QNetworkReply::NoError) {
+			const QJsonObject obj = QJsonDocument::fromJson(kickReply->readAll()).object();
+			m_kickConnected = obj.value("authenticated").toBool(false);
+			if (m_kickConnected) {
+				const QJsonObject u = obj.value("user").toObject();
+				const QString chTitle = u.value("displayName").toString(u.value("login").toString("Kick"));
+				if (m_kickBadge) {
+					m_kickBadge->setText("Conectado");
+					ui::setWidgetRole(m_kickBadge, QStringLiteral("pillOk"));
+				}
+				if (m_kickDetail) {
+					m_kickDetail->setText(QString("Canal de Kick: %1 (Directo)").arg(chTitle));
+				}
+			} else if (m_kickBadge) {
+				m_kickBadge->setText("Desconectado");
+				ui::setWidgetRole(m_kickBadge, QStringLiteral("pillIdle"));
+			}
+			updateSummaryChecklist();
+			updateStepNavStyles();
+		}
+		kickReply->deleteLater();
 	});
 }
 
@@ -1366,6 +1430,34 @@ void OnboardingDialog::startYouTubeConnect()
 			const QString msg = obj.value("message").toString(
 				obj.value("error").toString("No se encontró ese canal de YouTube. Prueba con @TuCanal."));
 			flashFeedback(msg, true);
+		}
+	});
+}
+
+void OnboardingDialog::startKickConnect()
+{
+	if (!m_api || !m_api->isEngineReady()) {
+		flashFeedback("Espera unos segundos a que arranque el motor local", true);
+		return;
+	}
+	const QString slug = m_kickSlugEdit ? m_kickSlugEdit->text().trimmed() : QString();
+	if (slug.isEmpty()) {
+		flashFeedback("Escribe tu canal de Kick arriba (ej: jentrena)", true);
+		if (m_kickSlugEdit) m_kickSlugEdit->setFocus();
+		return;
+	}
+	flashFeedback("Conectando tu canal de Kick.com...");
+	QNetworkReply *reply = m_api->postJson(QStringLiteral("/auth/kick/connect"), QJsonObject{{"channelSlug", slug}});
+	connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+		const QByteArray raw = reply->readAll();
+		const bool ok = (reply->error() == QNetworkReply::NoError);
+		reply->deleteLater();
+		if (ok) {
+			pollAccountStatus();
+			flashFeedback("¡Canal de Kick.com conectado correctamente! Chat y overlays activos.");
+		} else {
+			const QJsonObject obj = QJsonDocument::fromJson(raw).object();
+			flashFeedback(obj.value("error").toString("No se pudo conectar ese canal en Kick.com."), true);
 		}
 	});
 }

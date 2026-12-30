@@ -69,7 +69,8 @@ public:
 
 		const QRectF rowRect = QRectF(option.rect);
 		const bool isYT = (platform == "youtube");
-		const QColor platBg = isYT ? QColor("#D9383D") : QColor("#7B4CE2");
+		const bool isKick = (platform == "kick");
+		const QColor platBg = isYT ? QColor("#D9383D") : (isKick ? QColor("#53FC18") : QColor("#7B4CE2"));
 		const QColor stripeCol = (isSuperChat || isEvent) ? accentColor : (isMention ? QColor("#D4A72C") : platBg);
 
 		// Flat broadcast-console stream rows (only highlight SuperChats, events, mentions, or hover)
@@ -98,8 +99,8 @@ public:
 		const qreal topY = rowRect.top() + 5.0;
 		qreal x = left;
 
-		// Platform pill (TW / YT)
-		const QString platLabel = isYT ? QStringLiteral("YT") : QStringLiteral("TW");
+		// Platform pill (TW / YT / KK)
+		const QString platLabel = isYT ? QStringLiteral("YT") : (isKick ? QStringLiteral("KK") : QStringLiteral("TW"));
 		const QRectF platRect(x, topY + 1, 22, 15);
 		p->setPen(Qt::NoPen);
 		p->setBrush(platBg);
@@ -107,7 +108,7 @@ public:
 
 		QFont badgeFont = ui::uiFont(7, QFont::Bold);
 		p->setFont(badgeFont);
-		p->setPen(Qt::white);
+		p->setPen(isKick ? QColor("#0B0E11") : Qt::white);
 		p->drawText(platRect, Qt::AlignCenter, platLabel);
 		x = platRect.right() + 6.0;
 
@@ -249,7 +250,7 @@ bool ChatFilterProxyModel::filterAcceptsRow(int sourceRow, const QModelIndex &so
 {
 	const QModelIndex idx = sourceModel()->index(sourceRow, 0, sourceParent);
 
-	if (m_platformFilter == "twitch" || m_platformFilter == "youtube") {
+	if (m_platformFilter == "twitch" || m_platformFilter == "youtube" || m_platformFilter == "kick") {
 		if (idx.data(ChatMessageModel::PlatformRole).toString() != m_platformFilter) {
 			return false;
 		}
@@ -341,7 +342,7 @@ MultistreamChatDockWidget::MultistreamChatDockWidget(DurianApiClient *api,
 	filterRow->setSpacing(4);
 
 	const QVector<std::pair<QString, QString>> filters = {
-		{"all", "Todos"}, {"twitch", "Twitch"}, {"youtube", "YouTube"}, {"events", "Eventos"},
+		{"all", "Todos"}, {"twitch", "Twitch"}, {"youtube", "YouTube"}, {"kick", "Kick"}, {"events", "Eventos"},
 	};
 	for (const auto &f : filters) {
 		auto *btn = new QPushButton(f.second, this);
@@ -374,7 +375,7 @@ MultistreamChatDockWidget::MultistreamChatDockWidget(DurianApiClient *api,
 	root->addLayout(searchRow);
 
 	// ── 3. EMPTY STATE + CHAT LIST ──
-	m_emptyLabel = new QLabel("Sin mensajes todavía.\nConecta Twitch o YouTube en Configuración para empezar.", this);
+	m_emptyLabel = new QLabel("Sin mensajes todavía.\nConecta Twitch, YouTube o Kick en Configuración para empezar.", this);
 	m_emptyLabel->setObjectName("emptyState");
 	m_emptyLabel->setAlignment(Qt::AlignCenter);
 	m_emptyLabel->setWordWrap(true);
@@ -531,7 +532,9 @@ void MultistreamChatDockWidget::flashStatus(const QString &msg, bool isAlert)
 void MultistreamChatDockWidget::handleSseEvent(const QString &ev, const QJsonObject &p)
 {
 	NativeChatMessage msg;
-	msg.platform = p.value("platform").toString() == "youtube" ? QStringLiteral("youtube") : QStringLiteral("twitch");
+	const QString rawPlat = p.value("platform").toString().toLower();
+	msg.platform = rawPlat == "youtube" ? QStringLiteral("youtube")
+		       : (rawPlat == "kick" ? QStringLiteral("kick") : QStringLiteral("twitch"));
 	const qint64 ts = static_cast<qint64>(p.value("timestamp").toDouble(0));
 	msg.timeText = ts > 0 ? QDateTime::fromMSecsSinceEpoch(ts).toString("HH:mm")
 			      : QDateTime::currentDateTime().toString("HH:mm");
@@ -570,7 +573,8 @@ void MultistreamChatDockWidget::handleSseEvent(const QString &ev, const QJsonObj
 		msg.badgeText = QStringLiteral("FOLLOW");
 		msg.accentColor = QColor("#22d3ee");
 		msg.authorColor = QColor("#67e8f9");
-		msg.text = msg.platform == "youtube" ? "¡Nuevo suscriptor en YouTube!" : "¡Empezó a seguir el canal!";
+		msg.text = msg.platform == "youtube" ? "¡Nuevo suscriptor en YouTube!"
+			   : (msg.platform == "kick" ? "¡Nuevo seguidor en Kick!" : "¡Empezó a seguir el canal!");
 	} else if (ev == "channel:subscribe" || ev == "channel:subscription-message") {
 		msg.author = p.value("userDisplayName").toString("Suscriptor");
 		msg.badgeText = QStringLiteral("SUB");

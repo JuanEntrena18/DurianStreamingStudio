@@ -56,6 +56,7 @@ private:
 	void startTwitchDeviceLogin();
 	void pollTwitchDeviceLogin();
 	void startYouTubeConnect();
+	void startKickConnect();
 	void updateSummaryChecklist();
 	void flashFeedback(const QString &msg, bool isAlert = false);
 	void injectMainOverlay(const QString &sourceName, const QString &pathSuffix);
@@ -86,6 +87,9 @@ private:
 	QLabel *m_ytBadge = nullptr;
 	QLabel *m_ytDetail = nullptr;
 	QLineEdit *m_ytUrlEdit = nullptr;
+	QLabel *m_kickBadge = nullptr;
+	QLabel *m_kickDetail = nullptr;
+	QLineEdit *m_kickSlugEdit = nullptr;
 	QLabel *m_overlayStatusPill = nullptr;
 	QLabel *m_overlayUrlLabel = nullptr;
 
@@ -98,6 +102,7 @@ private:
 	int m_currentStep = 0;
 	bool m_twitchConnected = false;
 	bool m_ytConnected = false;
+	bool m_kickConnected = false;
 	bool m_overlayInjected = false;
 };
 

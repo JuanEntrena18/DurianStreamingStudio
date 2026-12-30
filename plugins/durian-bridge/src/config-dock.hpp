@@ -53,6 +53,8 @@ private:
 	void saveYouTubeOAuthCredentials();
 	void startYouTubeOAuth();
 	void logoutYouTube();
+	void connectKick();
+	void logoutKick();
 	void updateSystemBadges();
 	void flashStatus(const QString &msg, bool isAlert = false);
 	void openUrl(const QString &url);
@@ -91,6 +93,13 @@ private:
 	QLineEdit *m_ytClientSecretEdit = nullptr;
 	QLabel *m_ytCredsSavedLbl = nullptr;
 	QLabel *m_ytRedirectLbl = nullptr;
+
+	// Kick.com section (100% native 1-step connect)
+	QLabel *m_kickBadge = nullptr;
+	QLabel *m_kickDetail = nullptr;
+	QLineEdit *m_kickSlugEdit = nullptr;
+	QLineEdit *m_kickChatroomEdit = nullptr;
+	QPushButton *m_kickLogoutBtn = nullptr;
 
 	// System tab
 	QLabel *m_engineBadge = nullptr;
