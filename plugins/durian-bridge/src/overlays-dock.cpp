@@ -66,6 +66,11 @@ OverlayEntry classifyOverlay(const QString &relPath)
 		e.packLabel = QStringLiteral("Fortnite");
 		e.primaryColor = QColor("#38BDF8");
 		e.secondaryColor = QColor("#818CF8");
+	} else if (low.contains("radio_")) {
+		e.packKey = QStringLiteral("radio");
+		e.packLabel = QStringLiteral("Radio en Directo");
+		e.primaryColor = QColor("#F5A623");
+		e.secondaryColor = QColor("#FF3B30");
 	} else if (low.contains("wow_forever")) {
 		e.packKey = QStringLiteral("wow_forever");
 		e.packLabel = QStringLiteral("WoW: Forever");
@@ -735,8 +740,9 @@ bool OverlaysDockWidget::isModularOverlay(const QString &relPath)
 {
 	const QString low = relPath.toLower();
 	return low.endsWith("wow_forever.html") || low.endsWith("wow-alliance-fullscreen.html") ||
-	       low.endsWith("fortnite.html") || low.endsWith("fortnite_horizontal_hud_api.html") ||
-	       low.endsWith("valorant_protocol.html") || low.endsWith("sun_city.html");
+	       low.endsWith("radio_playlist.html") || low.endsWith("fortnite.html") ||
+	       low.endsWith("fortnite_horizontal_hud_api.html") || low.endsWith("valorant_protocol.html") ||
+	       low.endsWith("sun_city.html");
 }
 
 QString OverlaysDockWidget::buildOverlayUrl(const QString &relPath, const QString &widgetId,
@@ -1488,6 +1494,87 @@ void OverlaysDockWidget::openModularStudio()
 		});
 		fnLay->addWidget(saveFnBtn);
 		dLay->addWidget(fnCard);
+
+		// Radio en Directo config card (Emisora, Programa, Locutor, Spotify Auto / Manual)
+		auto *radCard = new QFrame(dataPage);
+		radCard->setObjectName("modCard");
+		auto *radLay = new QVBoxLayout(radCard);
+		radLay->setContentsMargins(12, 10, 12, 10);
+		radLay->setSpacing(7);
+
+		auto *radTitle = new QLabel("Radio en Directo (Programa · Locutor · Spotify)", radCard);
+		radTitle->setObjectName("dockTitle");
+		radLay->addWidget(radTitle);
+
+		auto *radRow1 = new QHBoxLayout();
+		auto *rStationEdit = new QLineEdit(radCard);
+		rStationEdit->setPlaceholderText("Emisora (ej: DURIAN FM)");
+		auto *rFreqEdit = new QLineEdit(radCard);
+		rFreqEdit->setPlaceholderText("Frecuencia (ej: 104.7)");
+		rFreqEdit->setFixedWidth(130);
+		radRow1->addWidget(rStationEdit, 1);
+		radRow1->addWidget(rFreqEdit);
+		radLay->addLayout(radRow1);
+
+		auto *radRow2 = new QHBoxLayout();
+		auto *rShowEdit = new QLineEdit(radCard);
+		rShowEdit->setPlaceholderText("Nombre del programa (ej: Noches de Estudio)");
+		auto *rHostEdit = new QLineEdit(radCard);
+		rHostEdit->setPlaceholderText("Nombre del locutor (ej: Juan)");
+		radRow2->addWidget(rShowEdit, 1);
+		radRow2->addWidget(rHostEdit, 1);
+		radLay->addLayout(radRow2);
+
+		auto *rTaglineEdit = new QLineEdit(radCard);
+		rTaglineEdit->setPlaceholderText("Eslogan / subtítulo (ej: Música, charla y directo sin cortes)");
+		radLay->addWidget(rTaglineEdit);
+
+		auto *radModeRow = new QHBoxLayout();
+		auto *rModeCombo = new QComboBox(radCard);
+		rModeCombo->addItem("Spotify Automático (detecta canción + carátula)", "auto-spotify");
+		rModeCombo->addItem("Canción Manual (escribir abajo)", "manual");
+		radModeRow->addWidget(rModeCombo, 1);
+		radLay->addLayout(radModeRow);
+
+		auto *radTrackRow = new QHBoxLayout();
+		auto *rTrackEdit = new QLineEdit(radCard);
+		rTrackEdit->setPlaceholderText("Canción manual / fallback");
+		auto *rArtistEdit = new QLineEdit(radCard);
+		rArtistEdit->setPlaceholderText("Artista manual / fallback");
+		radTrackRow->addWidget(rTrackEdit, 1);
+		radTrackRow->addWidget(rArtistEdit, 1);
+		radLay->addLayout(radTrackRow);
+
+		auto *saveRadBtn = new QPushButton("Guardar datos de Radio en Overlays", radCard);
+		saveRadBtn->setObjectName("btnAccent");
+		connect(saveRadBtn, &QPushButton::clicked, &dlg, [&, rStationEdit, rFreqEdit, rShowEdit, rHostEdit, rTaglineEdit, rModeCombo, rTrackEdit, rArtistEdit]() {
+			if (!m_api || !m_api->isEngineReady()) {
+				showMsg("Motor local no disponible", true);
+				return;
+			}
+			QJsonObject body{
+				{"stationName", rStationEdit->text().trimmed()},
+				{"frequency", rFreqEdit->text().trimmed()},
+				{"showName", rShowEdit->text().trimmed()},
+				{"hostName", rHostEdit->text().trimmed()},
+				{"tagline", rTaglineEdit->text().trimmed()},
+				{"mode", rModeCombo->currentData().toString()},
+				{"manualTrack", rTrackEdit->text().trimmed()},
+				{"manualArtist", rArtistEdit->text().trimmed()},
+			};
+			QNetworkReply *r = m_api->putJson(QStringLiteral("/radio/config"), body);
+			connect(r, &QNetworkReply::finished, &dlg, [&, r]() {
+				const bool ok = (r->error() == QNetworkReply::NoError);
+				r->deleteLater();
+				if (ok) {
+					showMsg("✓ Datos de Radio actualizados en vivo en tus overlays");
+				} else {
+					showMsg("Error guardando datos de Radio", true);
+				}
+			});
+		});
+		radLay->addWidget(saveRadBtn);
+		dLay->addWidget(radCard);
 		dLay->addStretch(1);
 
 		// Load current WoW & Fortnite configs live from durian-engine
@@ -1544,10 +1631,27 @@ void OverlaysDockWidget::openModularStudio()
 				}
 				fr->deleteLater();
 			});
+
+			QNetworkReply *rr = m_api->get(QStringLiteral("/radio/config"));
+			connect(rr, &QNetworkReply::finished, &dlg, [rr, rStationEdit, rFreqEdit, rShowEdit, rHostEdit, rTaglineEdit, rModeCombo, rTrackEdit, rArtistEdit]() {
+				if (rr->error() == QNetworkReply::NoError) {
+					const QJsonObject o = QJsonDocument::fromJson(rr->readAll()).object();
+					rStationEdit->setText(o.value("stationName").toString("DURIAN FM"));
+					rFreqEdit->setText(o.value("frequency").toString("104.7"));
+					rShowEdit->setText(o.value("showName").toString());
+					rHostEdit->setText(o.value("hostName").toString());
+					rTaglineEdit->setText(o.value("tagline").toString());
+					const int mi = rModeCombo->findData(o.value("mode").toString("auto-spotify"));
+					if (mi >= 0) rModeCombo->setCurrentIndex(mi);
+					rTrackEdit->setText(o.value("manualTrack").toString());
+					rArtistEdit->setText(o.value("manualArtist").toString());
+				}
+				rr->deleteLater();
+			});
 		}
 
 		dataScroll->setWidget(dataPage);
-		tabs->addTab(dataScroll, "Datos Personalizados (WoW / Fortnite)");
+		tabs->addTab(dataScroll, "Datos Personalizados (Radio / WoW / Fortnite)");
 	}
 
 	root->addWidget(tabs, 1);
