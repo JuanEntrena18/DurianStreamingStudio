@@ -145,7 +145,60 @@ ConfigDockWidget::ConfigDockWidget(EngineManager *engine, DurianApiClient *api, 
 		m_twitchLogoutBtn->hide();
 		connect(m_twitchLogoutBtn, &QPushButton::clicked, this, &ConfigDockWidget::logoutTwitch);
 		twActRow->addWidget(m_twitchLogoutBtn);
+
+		auto *twCredsToggle = new QPushButton("Avanzado", twCard);
+		twCredsToggle->setObjectName("btnQuiet");
+		twCredsToggle->setToolTip("Opcional: usar tu propio Twitch Client ID");
+		connect(twCredsToggle, &QPushButton::clicked, this, [this]() {
+			if (m_twitchCredsBox) m_twitchCredsBox->setVisible(!m_twitchCredsBox->isVisible());
+		});
+		twActRow->addWidget(twCredsToggle);
 		twLay->addLayout(twActRow);
+
+		// Optional Advanced Twitch Override Box (hidden by default — built-in Public Client ID works out of the box)
+		m_twitchCredsBox = new QFrame(twCard);
+		m_twitchCredsBox->setObjectName("modCard");
+		auto *twCredLay = new QVBoxLayout(m_twitchCredsBox);
+		twCredLay->setContentsMargins(8, 7, 8, 7);
+		twCredLay->setSpacing(5);
+
+		auto *twCredHint = new QLabel(
+			"Opcional (avanzado): Durian OBS ya incluye conexión directa sin registro. Solo rellena esto si quieres usar tu propia app de Twitch.",
+			m_twitchCredsBox);
+		twCredHint->setObjectName("mutedText");
+		twCredHint->setWordWrap(true);
+		twCredLay->addWidget(twCredHint);
+
+		m_twitchClientIdEdit = new QLineEdit(m_twitchCredsBox);
+		m_twitchClientIdEdit->setPlaceholderText("Twitch Client ID personalizado (opcional)");
+		twCredLay->addWidget(m_twitchClientIdEdit);
+
+		m_twitchClientSecretEdit = new QLineEdit(m_twitchCredsBox);
+		m_twitchClientSecretEdit->setEchoMode(QLineEdit::Password);
+		m_twitchClientSecretEdit->setPlaceholderText("Twitch Client Secret (opcional)");
+		twCredLay->addWidget(m_twitchClientSecretEdit);
+
+		m_twitchCredsSavedLbl = new QLabel("", m_twitchCredsBox);
+		m_twitchCredsSavedLbl->setStyleSheet("color: #2EB67D; font-size: 11px; font-weight: 600;");
+		m_twitchCredsSavedLbl->hide();
+		twCredLay->addWidget(m_twitchCredsSavedLbl);
+
+		auto *twCredBtns = new QHBoxLayout();
+		twCredBtns->setSpacing(6);
+		auto *openTwDevBtn = new QPushButton("dev.twitch.tv", m_twitchCredsBox);
+		openTwDevBtn->setObjectName("btnQuiet");
+		connect(openTwDevBtn, &QPushButton::clicked, this, [this]() {
+			openUrl(QStringLiteral("https://dev.twitch.tv/console/apps"));
+		});
+		twCredBtns->addWidget(openTwDevBtn);
+
+		auto *saveTwCredsBtn = new QPushButton("Guardar claves", m_twitchCredsBox);
+		saveTwCredsBtn->setObjectName("btnAccent");
+		connect(saveTwCredsBtn, &QPushButton::clicked, this, &ConfigDockWidget::saveTwitchCredentials);
+		twCredBtns->addWidget(saveTwCredsBtn, 1);
+		twCredLay->addLayout(twCredBtns);
+		m_twitchCredsBox->hide();
+		twLay->addWidget(m_twitchCredsBox);
 
 		// Device Code Box
 		m_twitchCodeBox = new QWidget(twCard);
@@ -199,25 +252,53 @@ ConfigDockWidget::ConfigDockWidget(EngineManager *engine, DurianApiClient *api, 
 		ytTop->addWidget(m_ytBadge);
 		ytLay->addLayout(ytTop);
 
-		m_ytDetail = new QLabel("Conecta tu canal para chat multistream, Super Chats, estadísticas y título.", ytCard);
+		m_ytDetail = new QLabel("Solo escribe tu @canal o pega el enlace de tu canal para recibir el chat en directo (sin API Key).", ytCard);
 		m_ytDetail->setObjectName("mutedText");
 		m_ytDetail->setWordWrap(true);
 		ytLay->addWidget(m_ytDetail);
 
-		m_ytLogoutBtn = new QPushButton("Desconectar YouTube", ytCard);
+		// Simple 1-step YouTube Live Chat connection (Zero API Key!)
+		auto *ytSimpleRow = new QHBoxLayout();
+		ytSimpleRow->setSpacing(6);
+		m_ytHandleEdit = new QLineEdit(ytCard);
+		m_ytHandleEdit->setPlaceholderText("@tu_canal o enlace de YouTube");
+		connect(m_ytHandleEdit, &QLineEdit::returnPressed, this, &ConfigDockWidget::quickConnectYouTube);
+		ytSimpleRow->addWidget(m_ytHandleEdit, 1);
+		ytLay->addLayout(ytSimpleRow);
+
+		auto *ytBtnRow = new QHBoxLayout();
+		ytBtnRow->setSpacing(6);
+		auto *quickBtn = new QPushButton("Conectar YouTube", ytCard);
+		quickBtn->setObjectName("btnYouTube");
+		connect(quickBtn, &QPushButton::clicked, this, &ConfigDockWidget::quickConnectYouTube);
+		ytBtnRow->addWidget(quickBtn, 1);
+
+		m_ytLogoutBtn = new QPushButton("Desconectar", ytCard);
 		m_ytLogoutBtn->setObjectName("btnQuiet");
 		m_ytLogoutBtn->hide();
 		connect(m_ytLogoutBtn, &QPushButton::clicked, this, &ConfigDockWidget::logoutYouTube);
-		ytLay->addWidget(m_ytLogoutBtn);
+		ytBtnRow->addWidget(m_ytLogoutBtn);
 
-		// Mode selector: Quick Connect vs OAuth 2.0
+		auto *ytAdvToggle = new QPushButton("Avanzado", ytCard);
+		ytAdvToggle->setObjectName("btnQuiet");
+		ytAdvToggle->setToolTip("Opcional: API Key o Google OAuth 2.0 para editar título/categoría");
+		ytBtnRow->addWidget(ytAdvToggle);
+		ytLay->addLayout(ytBtnRow);
+
+		// Collapsible Advanced YouTube Options (API Key / Google OAuth 2.0) — hidden by default
+		auto *ytAdvBox = new QFrame(ytCard);
+		ytAdvBox->setObjectName("modCard");
+		auto *ytAdvLay = new QVBoxLayout(ytAdvBox);
+		ytAdvLay->setContentsMargins(8, 7, 8, 7);
+		ytAdvLay->setSpacing(6);
+
 		auto *modeRow = new QHBoxLayout();
 		modeRow->setSpacing(5);
-		m_ytModeQuickBtn = new QPushButton("Conexión rápida", ytCard);
+		m_ytModeQuickBtn = new QPushButton("API Key (opcional)", ytAdvBox);
 		m_ytModeQuickBtn->setCheckable(true);
 		m_ytModeQuickBtn->setChecked(true);
 		m_ytModeQuickBtn->setObjectName("btnAccent");
-		m_ytModeOAuthBtn = new QPushButton("OAuth 2.0 (Google)", ytCard);
+		m_ytModeOAuthBtn = new QPushButton("OAuth 2.0 (Google)", ytAdvBox);
 		m_ytModeOAuthBtn->setCheckable(true);
 		m_ytModeOAuthBtn->setObjectName("btnQuiet");
 
@@ -232,35 +313,26 @@ ConfigDockWidget::ConfigDockWidget(EngineManager *engine, DurianApiClient *api, 
 		connect(m_ytModeOAuthBtn, &QPushButton::clicked, this, [switchYtMode]() { switchYtMode(1); });
 		modeRow->addWidget(m_ytModeQuickBtn, 1);
 		modeRow->addWidget(m_ytModeOAuthBtn, 1);
-		ytLay->addLayout(modeRow);
+		ytAdvLay->addLayout(modeRow);
 
-		m_ytModeStack = new QStackedWidget(ytCard);
+		m_ytModeStack = new QStackedWidget(ytAdvBox);
 
-		// Page 0: Quick Connect (API Key + @Handle)
+		// Page 0: Optional YouTube Data API v3 Key
 		{
 			auto *p0 = new QWidget(m_ytModeStack);
 			auto *p0Lay = new QVBoxLayout(p0);
 			p0Lay->setContentsMargins(0, 2, 0, 0);
 			p0Lay->setSpacing(6);
 
-			m_ytHandleEdit = new QLineEdit(p0);
-			m_ytHandleEdit->setPlaceholderText("@tu_canal o ID del canal (UC...)");
-			p0Lay->addWidget(m_ytHandleEdit);
-
 			m_ytApiKeyEdit = new QLineEdit(p0);
 			m_ytApiKeyEdit->setEchoMode(QLineEdit::Password);
-			m_ytApiKeyEdit->setPlaceholderText("YouTube Data API v3 Key (opcional si ya está guardada)");
+			m_ytApiKeyEdit->setPlaceholderText("YouTube Data API v3 Key (opcional)");
 			p0Lay->addWidget(m_ytApiKeyEdit);
 
 			m_ytApiKeySavedLbl = new QLabel("", p0);
 			m_ytApiKeySavedLbl->setStyleSheet("color: #2EB67D; font-size: 11px; font-weight: 600;");
 			m_ytApiKeySavedLbl->hide();
 			p0Lay->addWidget(m_ytApiKeySavedLbl);
-
-			auto *quickBtn = new QPushButton("Conectar YouTube (Rápido)", p0);
-			quickBtn->setObjectName("btnYouTube");
-			connect(quickBtn, &QPushButton::clicked, this, &ConfigDockWidget::quickConnectYouTube);
-			p0Lay->addWidget(quickBtn);
 			m_ytModeStack->addWidget(p0);
 		}
 
@@ -285,13 +357,26 @@ ConfigDockWidget::ConfigDockWidget(EngineManager *engine, DurianApiClient *api, 
 			m_ytCredsSavedLbl->hide();
 			p1Lay->addWidget(m_ytCredsSavedLbl);
 
-			const QString redir =
-				(m_engine ? m_engine->baseUrl() : QStringLiteral("http://127.0.0.1:3000")) + "/auth/youtube/callback";
+			const QString base =
+				(m_engine ? m_engine->baseUrl() : QStringLiteral("http://localhost:3000")).replace("127.0.0.1", "localhost");
+			const QString redir = base + QStringLiteral("/auth/youtube/callback");
+			auto *redirRow = new QHBoxLayout();
+			redirRow->setSpacing(5);
 			m_ytRedirectLbl = new QLabel(QString("Redirect URI: %1").arg(redir), p1);
 			m_ytRedirectLbl->setObjectName("mutedText");
 			m_ytRedirectLbl->setTextInteractionFlags(Qt::TextSelectableByMouse);
 			m_ytRedirectLbl->setWordWrap(true);
-			p1Lay->addWidget(m_ytRedirectLbl);
+			redirRow->addWidget(m_ytRedirectLbl, 1);
+			auto *copyYtUriBtn = new QPushButton("Copiar URI", p1);
+			copyYtUriBtn->setObjectName("btnQuiet");
+			connect(copyYtUriBtn, &QPushButton::clicked, this, [this]() {
+				const QString b =
+					(m_engine ? m_engine->baseUrl() : QStringLiteral("http://localhost:3000")).replace("127.0.0.1", "localhost");
+				if (QClipboard *cb = QApplication::clipboard()) cb->setText(b + QStringLiteral("/auth/youtube/callback"));
+				flashStatus("Redirect URI de YouTube copiada al portapapeles");
+			});
+			redirRow->addWidget(copyYtUriBtn);
+			p1Lay->addLayout(redirRow);
 
 			auto *oBtns = new QHBoxLayout();
 			oBtns->setSpacing(6);
@@ -306,7 +391,12 @@ ConfigDockWidget::ConfigDockWidget(EngineManager *engine, DurianApiClient *api, 
 			p1Lay->addLayout(oBtns);
 			m_ytModeStack->addWidget(p1);
 		}
-		ytLay->addWidget(m_ytModeStack);
+		ytAdvLay->addWidget(m_ytModeStack);
+		ytAdvBox->hide();
+		connect(ytAdvToggle, &QPushButton::clicked, this, [ytAdvBox]() {
+			ytAdvBox->setVisible(!ytAdvBox->isVisible());
+		});
+		ytLay->addWidget(ytAdvBox);
 
 		// Live chat detect row
 		auto *ytDetectRow = new QHBoxLayout();
@@ -539,7 +629,8 @@ void ConfigDockWidget::updateSystemBadges()
 	if (m_engine) {
 		m_engineDetail->setText(QStringLiteral("Endpoint local: %1").arg(m_engine->baseUrl()));
 		if (m_ytRedirectLbl) {
-			m_ytRedirectLbl->setText(QStringLiteral("Redirect URI: %1/auth/youtube/callback").arg(m_engine->baseUrl()));
+			const QString localBase = QString(m_engine->baseUrl()).replace("127.0.0.1", "localhost");
+			m_ytRedirectLbl->setText(QStringLiteral("Redirect URI: %1/auth/youtube/callback").arg(localBase));
 		}
 	}
 
@@ -556,17 +647,31 @@ void ConfigDockWidget::fetchAuthStatus()
 	connect(reply, &QNetworkReply::finished, this, [this, reply]() {
 		if (reply->error() == QNetworkReply::NoError) {
 			const QJsonObject obj = QJsonDocument::fromJson(reply->readAll()).object();
-			const QJsonObject user = obj.value("user").toObject();
+			const bool twAuth = obj.value("twitchAuthenticated").toBool(false);
+			const QJsonObject user = obj.value("twitchUser").toObject();
 			const QString login = user.value("login").toString();
 			const QString displayName = user.value("displayName").toString(login);
+			const QJsonObject twCreds = obj.value("twitchCredentials").toObject();
+			const bool hasTwId = twCreds.value("hasClientId").toBool(false);
 
-			if (!login.isEmpty()) {
+			if (m_twitchCredsSavedLbl) {
+				if (hasTwId) {
+					m_twitchCredsSavedLbl->setText(
+						QStringLiteral("✓ Twitch Client ID activo (%1)")
+							.arg(twCreds.value("clientIdPreview").toString()));
+					m_twitchCredsSavedLbl->show();
+				} else {
+					m_twitchCredsSavedLbl->hide();
+				}
+			}
+
+			if (twAuth && !login.isEmpty()) {
 				setBadgeState(m_twitchBadge, QStringLiteral("Conectado"), QStringLiteral("pillOk"));
 				m_twitchDetail->setText(QStringLiteral("Canal activo: %1 (@%2)").arg(displayName, login));
 				m_twitchLogoutBtn->show();
 			} else {
 				setBadgeState(m_twitchBadge, QStringLiteral("Desconectado"), QStringLiteral("pillIdle"));
-				m_twitchDetail->setText("Conecta tu cuenta en 2 pasos para chat, comandos, alertas y título.");
+				m_twitchDetail->setText("Pulsa 'Conectar Twitch' para vincular tu canal en 2 clics (chat, comandos, alertas y título).");
 				m_twitchLogoutBtn->hide();
 			}
 		}
@@ -596,17 +701,48 @@ void ConfigDockWidget::fetchAuthStatus()
 			if (connected) {
 				const QJsonObject u = obj.value("user").toObject();
 				const QString title = u.value("displayName").toString(u.value("login").toString("Canal conectado"));
-				const QString mode = obj.value("authMode").toString() == "oauth" ? "OAuth 2.0" : "API Key";
+				const QString rawMode = obj.value("authMode").toString();
+				const QString mode = rawMode == "oauth" ? "OAuth 2.0" : (rawMode == "apikey" ? "API Key" : "Directo");
 				setBadgeState(m_ytBadge, QStringLiteral("Conectado · %1").arg(mode), QStringLiteral("pillOk"));
 				m_ytDetail->setText(QStringLiteral("Canal YouTube: %1").arg(title));
 				m_ytLogoutBtn->show();
 			} else {
 				setBadgeState(m_ytBadge, QStringLiteral("Desconectado"), QStringLiteral("pillIdle"));
-				m_ytDetail->setText("Elige Conexión rápida (API Key + @canal) o OAuth 2.0 completo.");
+				m_ytDetail->setText("Solo escribe tu @canal o pega el enlace de tu canal para recibir el chat en directo (sin API Key).");
 				m_ytLogoutBtn->hide();
 			}
 		}
 		ytReply->deleteLater();
+	});
+}
+
+void ConfigDockWidget::saveTwitchCredentials()
+{
+	if (!m_api || !m_api->isEngineReady()) {
+		flashStatus("Motor local no disponible", true);
+		return;
+	}
+	const QString cid = m_twitchClientIdEdit ? m_twitchClientIdEdit->text().trimmed() : QString();
+	const QString csec = m_twitchClientSecretEdit ? m_twitchClientSecretEdit->text().trimmed() : QString();
+	if (cid.isEmpty() && csec.isEmpty()) {
+		flashStatus("Introduce tu Twitch Client ID", true);
+		return;
+	}
+	QJsonObject body;
+	if (!cid.isEmpty()) body["clientId"] = cid;
+	if (!csec.isEmpty()) body["clientSecret"] = csec;
+
+	QNetworkReply *r = m_api->putJson(QStringLiteral("/auth/credentials"), body);
+	connect(r, &QNetworkReply::finished, this, [this, r]() {
+		const bool ok = (r->error() == QNetworkReply::NoError);
+		r->deleteLater();
+		if (ok) {
+			if (m_twitchClientSecretEdit) m_twitchClientSecretEdit->clear();
+			fetchAuthStatus();
+			flashStatus("✓ Claves de Twitch guardadas. Pulsa 'Conectar Twitch'.");
+		} else {
+			flashStatus("Error guardando claves de Twitch", true);
+		}
 	});
 }
 

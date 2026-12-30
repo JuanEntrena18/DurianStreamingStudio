@@ -45,6 +45,7 @@ public:
 
 private:
 	void fetchAuthStatus();
+	void saveTwitchCredentials();
 	void startTwitchDeviceLogin();
 	void pollTwitchDeviceLogin();
 	void logoutTwitch();
@@ -66,6 +67,10 @@ private:
 	QLabel *m_twitchBadge = nullptr;
 	QLabel *m_twitchDetail = nullptr;
 	QPushButton *m_twitchLogoutBtn = nullptr;
+	QWidget *m_twitchCredsBox = nullptr;
+	QLineEdit *m_twitchClientIdEdit = nullptr;
+	QLineEdit *m_twitchClientSecretEdit = nullptr;
+	QLabel *m_twitchCredsSavedLbl = nullptr;
 	QWidget *m_twitchCodeBox = nullptr;
 	QLabel *m_twitchCodeLabel = nullptr;
 	QString m_twitchDeviceCode;
