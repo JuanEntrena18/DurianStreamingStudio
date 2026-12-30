@@ -849,6 +849,58 @@ QWidget *OnboardingDialog::buildStepAccounts()
 	connect(kickBtn, &QPushButton::clicked, this, &OnboardingDialog::startKickConnect);
 	kickActRow->addWidget(kickBtn);
 	kickLay->addLayout(kickActRow);
+
+	// 2-click Cloudflare helper (auto-shown if Kick returns 403)
+	m_kickCfBox = new QWidget(kickCard);
+	auto *kCfLay = new QHBoxLayout(m_kickCfBox);
+	kCfLay->setContentsMargins(0, 4, 0, 0);
+	kCfLay->setSpacing(6);
+
+	auto *kOpenBtn = new QPushButton("1. Abrir datos Kick (Ctrl+A, Ctrl+C)", m_kickCfBox);
+	kOpenBtn->setObjectName("btnQuiet");
+	connect(kOpenBtn, &QPushButton::clicked, this, [this]() {
+		QString slug = m_kickSlugEdit ? m_kickSlugEdit->text().trimmed() : QString();
+		slug.remove(QStringLiteral("https://kick.com/"), Qt::CaseInsensitive);
+		slug.remove(QStringLiteral("@"));
+		const QString url = !m_kickApiUrl.isEmpty()
+					    ? m_kickApiUrl
+					    : QStringLiteral("https://kick.com/api/v2/channels/%1").arg(slug.toLower());
+		QDesktopServices::openUrl(QUrl(url));
+		flashFeedback("En el navegador pulsa Ctrl+A y Ctrl+C, luego vuelve aquí y pulsa '2. Pegar y conectar'");
+	});
+	kCfLay->addWidget(kOpenBtn);
+
+	auto *kPasteBtn = new QPushButton("2. Pegar y conectar", m_kickCfBox);
+	kPasteBtn->setObjectName("btnKick");
+	connect(kPasteBtn, &QPushButton::clicked, this, [this]() {
+		if (!m_api || !m_api->isEngineReady()) return;
+		const QString clip = QApplication::clipboard() ? QApplication::clipboard()->text().trimmed() : QString();
+		if (clip.isEmpty()) {
+			flashFeedback("Copia primero el texto de la página de Kick (Ctrl+A, Ctrl+C)", true);
+			return;
+		}
+		QJsonObject body{{"rawChannelJson", clip}};
+		if (m_kickSlugEdit && !m_kickSlugEdit->text().trimmed().isEmpty()) {
+			body["channelSlug"] = m_kickSlugEdit->text().trimmed();
+		}
+		QNetworkReply *r = m_api->postJson(QStringLiteral("/auth/kick/connect"), body);
+		connect(r, &QNetworkReply::finished, this, [this, r]() {
+			const QByteArray raw = r->readAll();
+			const bool ok = (r->error() == QNetworkReply::NoError);
+			r->deleteLater();
+			if (ok) {
+				if (m_kickCfBox) m_kickCfBox->hide();
+				pollAccountStatus();
+				flashFeedback("¡Kick.com conectado y guardado para siempre!");
+			} else {
+				const QJsonObject obj = QJsonDocument::fromJson(raw).object();
+				flashFeedback(obj.value("error").toString("No se pudo leer el JSON de Kick"), true);
+			}
+		});
+	});
+	kCfLay->addWidget(kPasteBtn);
+	m_kickCfBox->hide();
+	kickLay->addWidget(m_kickCfBox);
 	lay->addWidget(kickCard);
 
 	auto *refreshRow = new QHBoxLayout();
@@ -1453,11 +1505,18 @@ void OnboardingDialog::startKickConnect()
 		const bool ok = (reply->error() == QNetworkReply::NoError);
 		reply->deleteLater();
 		if (ok) {
+			if (m_kickCfBox) m_kickCfBox->hide();
 			pollAccountStatus();
 			flashFeedback("¡Canal de Kick.com conectado correctamente! Chat y overlays activos.");
 		} else {
 			const QJsonObject obj = QJsonDocument::fromJson(raw).object();
-			flashFeedback(obj.value("error").toString("No se pudo conectar ese canal en Kick.com."), true);
+			if (obj.value("cloudflareBlocked").toBool(false)) {
+				m_kickApiUrl = obj.value("channelApiUrl").toString();
+				if (m_kickCfBox) m_kickCfBox->show();
+				flashFeedback("Cloudflare bloqueó la consulta directa: pulsa '1. Abrir datos Kick', copia (Ctrl+A, Ctrl+C) y pulsa '2. Pegar y conectar'.", true);
+			} else {
+				flashFeedback(obj.value("error").toString("No se pudo conectar ese canal en Kick.com."), true);
+			}
 		}
 	});
 }

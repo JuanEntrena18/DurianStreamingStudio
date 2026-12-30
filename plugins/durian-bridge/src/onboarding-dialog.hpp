@@ -90,6 +90,8 @@ private:
 	QLabel *m_kickBadge = nullptr;
 	QLabel *m_kickDetail = nullptr;
 	QLineEdit *m_kickSlugEdit = nullptr;
+	QWidget *m_kickCfBox = nullptr;
+	QString m_kickApiUrl;
 	QLabel *m_overlayStatusPill = nullptr;
 	QLabel *m_overlayUrlLabel = nullptr;
 

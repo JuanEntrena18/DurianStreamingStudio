@@ -99,6 +99,8 @@ private:
 	QLabel *m_kickDetail = nullptr;
 	QLineEdit *m_kickSlugEdit = nullptr;
 	QLineEdit *m_kickChatroomEdit = nullptr;
+	QWidget *m_kickCfBox = nullptr;
+	QString m_kickApiUrl;
 	QPushButton *m_kickLogoutBtn = nullptr;
 
 	// System tab

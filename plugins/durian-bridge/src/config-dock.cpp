@@ -481,6 +481,72 @@ ConfigDockWidget::ConfigDockWidget(EngineManager *engine, DurianApiClient *api, 
 		kickBtnRow->addWidget(kickAdvToggle);
 		kickLay->addLayout(kickBtnRow);
 
+		// 2-click Cloudflare assistant (auto-shown if Kick returns 403)
+		m_kickCfBox = new QFrame(kickCard);
+		m_kickCfBox->setObjectName("modCard");
+		auto *cfLay = new QVBoxLayout(m_kickCfBox);
+		cfLay->setContentsMargins(8, 7, 8, 7);
+		cfLay->setSpacing(6);
+
+		auto *cfHint = new QLabel(
+			"Cloudflare protegió la consulta automática. Conéctalo en 2 clics (1 sola vez):\n"
+			"1) Pulsa 'Abrir datos del canal' · 2) En el navegador pulsa Ctrl+A y Ctrl+C · 3) Pulsa 'Pegar y conectar'.",
+			m_kickCfBox);
+		cfHint->setObjectName("mutedText");
+		cfHint->setWordWrap(true);
+		cfLay->addWidget(cfHint);
+
+		auto *cfBtns = new QHBoxLayout();
+		cfBtns->setSpacing(6);
+		auto *openKickJsonBtn = new QPushButton("1. Abrir datos del canal", m_kickCfBox);
+		openKickJsonBtn->setObjectName("btnQuiet");
+		connect(openKickJsonBtn, &QPushButton::clicked, this, [this]() {
+			QString slug = m_kickSlugEdit ? m_kickSlugEdit->text().trimmed() : QString();
+			slug.remove(QStringLiteral("https://kick.com/"), Qt::CaseInsensitive);
+			slug.remove(QStringLiteral("http://kick.com/"), Qt::CaseInsensitive);
+			slug.remove(QStringLiteral("@"));
+			const QString url = !m_kickApiUrl.isEmpty()
+						    ? m_kickApiUrl
+						    : QStringLiteral("https://kick.com/api/v2/channels/%1").arg(slug.toLower());
+			openUrl(url);
+			flashStatus("En el navegador pulsa Ctrl+A, luego Ctrl+C, y vuelve aquí a pulsar '2. Pegar y conectar'");
+		});
+		cfBtns->addWidget(openKickJsonBtn);
+
+		auto *pasteKickBtn = new QPushButton("2. Pegar y conectar", m_kickCfBox);
+		pasteKickBtn->setObjectName("btnKick");
+		connect(pasteKickBtn, &QPushButton::clicked, this, [this]() {
+			if (!m_api || !m_api->isEngineReady()) return;
+			const QString clip = QApplication::clipboard() ? QApplication::clipboard()->text().trimmed() : QString();
+			if (clip.isEmpty()) {
+				flashStatus("El portapapeles está vacío. Copia primero el texto de la página de Kick (Ctrl+A, Ctrl+C).", true);
+				return;
+			}
+			QJsonObject body{{"rawChannelJson", clip}};
+			if (m_kickSlugEdit && !m_kickSlugEdit->text().trimmed().isEmpty()) {
+				body["channelSlug"] = m_kickSlugEdit->text().trimmed();
+			}
+			flashStatus("Leyendo datos de Kick desde el portapapeles...");
+			QNetworkReply *r = m_api->postJson(QStringLiteral("/auth/kick/connect"), body);
+			connect(r, &QNetworkReply::finished, this, [this, r]() {
+				const QByteArray raw = r->readAll();
+				const bool ok = (r->error() == QNetworkReply::NoError);
+				r->deleteLater();
+				if (ok) {
+					if (m_kickCfBox) m_kickCfBox->hide();
+					fetchAuthStatus();
+					flashStatus("✓ ¡Kick.com conectado y guardado para siempre!");
+				} else {
+					const QJsonObject obj = QJsonDocument::fromJson(raw).object();
+					flashStatus(obj.value("error").toString("No se pudo leer el JSON de Kick"), true);
+				}
+			});
+		});
+		cfBtns->addWidget(pasteKickBtn, 1);
+		cfLay->addLayout(cfBtns);
+		m_kickCfBox->hide();
+		kickLay->addWidget(m_kickCfBox);
+
 		auto *kickAdvBox = new QFrame(kickCard);
 		kickAdvBox->setObjectName("modCard");
 		auto *kickAdvLay = new QVBoxLayout(kickAdvBox);
@@ -1050,11 +1116,18 @@ void ConfigDockWidget::connectKick()
 		const bool ok = (r->error() == QNetworkReply::NoError);
 		r->deleteLater();
 		if (ok) {
+			if (m_kickCfBox) m_kickCfBox->hide();
 			fetchAuthStatus();
 			flashStatus("✓ Canal de Kick.com conectado (chat y overlays activos)");
 		} else {
 			const QJsonObject obj = QJsonDocument::fromJson(raw).object();
-			flashStatus(obj.value("error").toString("No se pudo conectar con Kick.com"), true);
+			if (obj.value("cloudflareBlocked").toBool(false)) {
+				m_kickApiUrl = obj.value("channelApiUrl").toString();
+				if (m_kickCfBox) m_kickCfBox->show();
+				flashStatus("Cloudflare bloqueó la consulta directa: usa los 2 botones de abajo (1 sola vez).", true);
+			} else {
+				flashStatus(obj.value("error").toString("No se pudo conectar con Kick.com"), true);
+			}
 		}
 	});
 }
