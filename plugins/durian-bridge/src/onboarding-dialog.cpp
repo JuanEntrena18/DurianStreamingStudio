@@ -720,6 +720,10 @@ QWidget *OnboardingDialog::buildStepAccounts()
 	twLay->setSpacing(8);
 
 	auto *twTop = new QHBoxLayout();
+	twTop->setSpacing(6);
+	auto *twIconLbl = new QLabel(twCard);
+	twIconLbl->setPixmap(ui::svgIcon(ui::icons::kTwitch, QColor("#A970FF"), 16).pixmap(16, 16));
+	twTop->addWidget(twIconLbl);
 	auto *twName = new QLabel("Twitch", twCard);
 	twName->setObjectName("dockTitle");
 	twTop->addWidget(twName);
@@ -737,6 +741,7 @@ QWidget *OnboardingDialog::buildStepAccounts()
 	auto *twBtnRow = new QHBoxLayout();
 	auto *twBtn = new QPushButton("Conectar Twitch", twCard);
 	twBtn->setObjectName("btnTwitch");
+	twBtn->setIcon(ui::svgIcon(ui::icons::kTwitch, QColor("#FFFFFF"), 15));
 	connect(twBtn, &QPushButton::clicked, this, &OnboardingDialog::startTwitchDeviceLogin);
 	twBtnRow->addWidget(twBtn);
 	twBtnRow->addStretch(1);
@@ -786,6 +791,10 @@ QWidget *OnboardingDialog::buildStepAccounts()
 	ytLay->setSpacing(8);
 
 	auto *ytTop = new QHBoxLayout();
+	ytTop->setSpacing(6);
+	auto *ytIconLbl = new QLabel(ytCard);
+	ytIconLbl->setPixmap(ui::svgIcon(ui::icons::kYouTube, QColor("#FF3B3F"), 18).pixmap(18, 18));
+	ytTop->addWidget(ytIconLbl);
 	auto *ytName = new QLabel("YouTube Live", ytCard);
 	ytName->setObjectName("dockTitle");
 	ytTop->addWidget(ytName);
@@ -810,6 +819,7 @@ QWidget *OnboardingDialog::buildStepAccounts()
 
 	auto *ytBtn = new QPushButton("Conectar YouTube", ytCard);
 	ytBtn->setObjectName("btnYouTube");
+	ytBtn->setIcon(ui::svgIcon(ui::icons::kYouTube, QColor("#FFFFFF"), 16));
 	connect(ytBtn, &QPushButton::clicked, this, &OnboardingDialog::startYouTubeConnect);
 	ytActRow->addWidget(ytBtn);
 	ytLay->addLayout(ytActRow);
@@ -823,6 +833,10 @@ QWidget *OnboardingDialog::buildStepAccounts()
 	kickLay->setSpacing(7);
 
 	auto *kickTop = new QHBoxLayout();
+	kickTop->setSpacing(6);
+	auto *kickIconLbl = new QLabel(kickCard);
+	kickIconLbl->setPixmap(ui::svgIcon(ui::icons::kKick, QColor("#53FC18"), 15).pixmap(15, 15));
+	kickTop->addWidget(kickIconLbl);
 	auto *kickName = new QLabel("Kick.com", kickCard);
 	kickName->setObjectName("dockTitle");
 	kickTop->addWidget(kickName);
@@ -846,6 +860,7 @@ QWidget *OnboardingDialog::buildStepAccounts()
 
 	auto *kickBtn = new QPushButton("Conectar Kick", kickCard);
 	kickBtn->setObjectName("btnKick");
+	kickBtn->setIcon(ui::svgIcon(ui::icons::kKick, QColor("#53FC18"), 14));
 	connect(kickBtn, &QPushButton::clicked, this, &OnboardingDialog::startKickConnect);
 	kickActRow->addWidget(kickBtn);
 	kickLay->addLayout(kickActRow);

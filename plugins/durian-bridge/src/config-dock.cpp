@@ -121,6 +121,10 @@ ConfigDockWidget::ConfigDockWidget(EngineManager *engine, DurianApiClient *api, 
 		twLay->setSpacing(7);
 
 		auto *twTop = new QHBoxLayout();
+		twTop->setSpacing(6);
+		auto *twIconLbl = new QLabel(twCard);
+		twIconLbl->setPixmap(ui::svgIcon(ui::icons::kTwitch, QColor("#A970FF"), 16).pixmap(16, 16));
+		twTop->addWidget(twIconLbl);
 		auto *twTitle = new QLabel("Twitch", twCard);
 		twTitle->setObjectName("dockTitle");
 		twTop->addWidget(twTitle);
@@ -139,6 +143,7 @@ ConfigDockWidget::ConfigDockWidget(EngineManager *engine, DurianApiClient *api, 
 		twActRow->setSpacing(6);
 		auto *twBtn = new QPushButton("Conectar Twitch", twCard);
 		twBtn->setObjectName("btnTwitch");
+		twBtn->setIcon(ui::svgIcon(ui::icons::kTwitch, QColor("#FFFFFF"), 15));
 		connect(twBtn, &QPushButton::clicked, this, &ConfigDockWidget::startTwitchDeviceLogin);
 		twActRow->addWidget(twBtn, 1);
 
@@ -245,6 +250,10 @@ ConfigDockWidget::ConfigDockWidget(EngineManager *engine, DurianApiClient *api, 
 		ytLay->setSpacing(8);
 
 		auto *ytTop = new QHBoxLayout();
+		ytTop->setSpacing(6);
+		auto *ytIconLbl = new QLabel(ytCard);
+		ytIconLbl->setPixmap(ui::svgIcon(ui::icons::kYouTube, QColor("#FF3B3F"), 18).pixmap(18, 18));
+		ytTop->addWidget(ytIconLbl);
 		auto *ytTitle = new QLabel("YouTube Live", ytCard);
 		ytTitle->setObjectName("dockTitle");
 		ytTop->addWidget(ytTitle);
@@ -272,6 +281,7 @@ ConfigDockWidget::ConfigDockWidget(EngineManager *engine, DurianApiClient *api, 
 		ytBtnRow->setSpacing(6);
 		auto *quickBtn = new QPushButton("Conectar YouTube", ytCard);
 		quickBtn->setObjectName("btnYouTube");
+		quickBtn->setIcon(ui::svgIcon(ui::icons::kYouTube, QColor("#FFFFFF"), 16));
 		connect(quickBtn, &QPushButton::clicked, this, &ConfigDockWidget::quickConnectYouTube);
 		ytBtnRow->addWidget(quickBtn, 1);
 
@@ -444,6 +454,10 @@ ConfigDockWidget::ConfigDockWidget(EngineManager *engine, DurianApiClient *api, 
 		kickLay->setSpacing(7);
 
 		auto *kickTop = new QHBoxLayout();
+		kickTop->setSpacing(6);
+		auto *kickIconLbl = new QLabel(kickCard);
+		kickIconLbl->setPixmap(ui::svgIcon(ui::icons::kKick, QColor("#53FC18"), 15).pixmap(15, 15));
+		kickTop->addWidget(kickIconLbl);
 		auto *kickTitle = new QLabel("Kick.com", kickCard);
 		kickTitle->setObjectName("dockTitle");
 		kickTop->addWidget(kickTitle);
@@ -467,6 +481,7 @@ ConfigDockWidget::ConfigDockWidget(EngineManager *engine, DurianApiClient *api, 
 		kickBtnRow->setSpacing(6);
 		auto *kickConnectBtn = new QPushButton("Conectar Kick", kickCard);
 		kickConnectBtn->setObjectName("btnKick");
+		kickConnectBtn->setIcon(ui::svgIcon(ui::icons::kKick, QColor("#53FC18"), 14));
 		connect(kickConnectBtn, &QPushButton::clicked, this, &ConfigDockWidget::connectKick);
 		kickBtnRow->addWidget(kickConnectBtn, 1);
 

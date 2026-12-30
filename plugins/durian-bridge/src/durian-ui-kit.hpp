@@ -90,6 +90,12 @@ constexpr const char *kSmartphone = "<rect x='6' y='2' width='12' height='20' rx
 				    "<line x1='12' y1='18' x2='12.01' y2='18' stroke='currentColor' stroke-width='2.5' stroke-linecap='round'/>";
 constexpr const char *kDucking = "<path d='M3 12h3l2-6 3 12 2-6h3' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/>"
 				 "<path d='M19 9l2 3-2 3' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/>";
+constexpr const char *kTwitch = "<path d='M4 3h17v11l-4 4h-4l-3 3v-3H6l-2-2V3zm14 9V5H7v9h3v2l2-2h4l2-2z' fill='currentColor'/>"
+				"<rect x='11' y='7' width='1.8' height='4.5' fill='currentColor'/>"
+				"<rect x='15' y='7' width='1.8' height='4.5' fill='currentColor'/>";
+constexpr const char *kYouTube = "<path d='M21.8 8.2a2.6 2.6 0 0 0-1.8-1.9C18.3 5.8 12 5.8 12 5.8s-6.3 0-8 .5a2.6 2.6 0 0 0-1.8 1.9C1.7 9.9 1.7 12 1.7 12s0 2.1.5 3.8a2.6 2.6 0 0 0 1.8 1.9c1.7.5 8 .5 8 .5s6.3 0 8-.5a2.6 2.6 0 0 0 1.8-1.9c.5-1.7.5-3.8.5-3.8s0-2.1-.5-3.8z' fill='currentColor'/>"
+				 "<polygon points='10,9.2 15.6,12 10,14.8' fill='#111216'/>";
+constexpr const char *kKick = "<path d='M4 3h5v6h2V7h2V5h2V3h5v5h-2v2h-2v4h2v2h2v5h-5v-2h-2v-2h-2v-2H9v6H4V3z' fill='currentColor'/>";
 } // namespace icons
 
 class DurianToast : public QLabel {

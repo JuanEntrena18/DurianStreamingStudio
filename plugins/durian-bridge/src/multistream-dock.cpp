@@ -160,12 +160,12 @@ MultistreamDockWidget::MultistreamDockWidget(MultistreamManager *manager, QWidge
 	formLay->setSpacing(6);
 
 	m_platformCombo = new QComboBox(m_addPanel);
-	m_platformCombo->addItem("YouTube Live", "youtube");
-	m_platformCombo->addItem("YouTube Shorts Live (9:16)", "shorts");
+	m_platformCombo->addItem(ui::svgIcon(ui::icons::kYouTube, QColor("#FF3B3F"), 15), "YouTube Live", "youtube");
+	m_platformCombo->addItem(ui::svgIcon(ui::icons::kYouTube, QColor("#FF3B3F"), 15), "YouTube Shorts Live (9:16)", "shorts");
 	m_platformCombo->addItem("TikTok Live (9:16)", "tiktok");
-	m_platformCombo->addItem("Twitch", "twitch");
-	m_platformCombo->addItem("Kick", "kick");
-	m_platformCombo->addItem("Kick Vertical (9:16)", "kick_vertical");
+	m_platformCombo->addItem(ui::svgIcon(ui::icons::kTwitch, QColor("#A970FF"), 14), "Twitch", "twitch");
+	m_platformCombo->addItem(ui::svgIcon(ui::icons::kKick, QColor("#53FC18"), 14), "Kick", "kick");
+	m_platformCombo->addItem(ui::svgIcon(ui::icons::kKick, QColor("#53FC18"), 14), "Kick Vertical (9:16)", "kick_vertical");
 	m_platformCombo->addItem("RTMP Personalizado", "custom");
 	connect(m_platformCombo, &QComboBox::currentIndexChanged, this, [this](int idx) {
 		if (!m_editingId.isEmpty()) return;

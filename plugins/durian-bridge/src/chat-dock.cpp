@@ -349,6 +349,9 @@ MultistreamChatDockWidget::MultistreamChatDockWidget(DurianApiClient *api,
 		btn->setObjectName("segBtn");
 		btn->setCheckable(true);
 		btn->setChecked(f.first == "all");
+		if (f.first == "twitch") btn->setIcon(ui::svgIcon(ui::icons::kTwitch, QColor("#A970FF"), 12));
+		else if (f.first == "youtube") btn->setIcon(ui::svgIcon(ui::icons::kYouTube, QColor("#FF3B3F"), 13));
+		else if (f.first == "kick") btn->setIcon(ui::svgIcon(ui::icons::kKick, QColor("#53FC18"), 11));
 		connect(btn, &QPushButton::clicked, this, [this, key = f.first, btn]() {
 			for (QPushButton *b : m_filterBtns) {
 				b->setChecked(b == btn);
