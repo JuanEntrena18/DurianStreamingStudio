@@ -175,10 +175,10 @@ protected:
 	}
 };
 
-// Clickable, word-wrapping card for the Step 4 interactive docks map (never clips text!)
+// Clickable, word-wrapping card with semantic SVG icon for Step 4 docks map (never clips text!)
 class DockMapCard : public QFrame {
 public:
-	DockMapCard(const QString &title, const QString &desc, const QString &categoryTag,
+	DockMapCard(const QString &title, const QString &desc, const QString &categoryTag, const char *svgIconPath,
 		    std::function<void()> onClick, QWidget *parent = nullptr)
 		: QFrame(parent),
 		  m_onClick(std::move(onClick))
@@ -187,31 +187,39 @@ public:
 		setCursor(Qt::PointingHandCursor);
 		setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
 		setStyleSheet(
-			"QFrame#dockMapCard { background: #181A20; border: 1px solid #262933; border-radius: 7px; }"
-			"QFrame#dockMapCard:hover { background: #20232C; border-color: #D4A72C; }");
+			"QFrame#dockMapCard { background: #181C26; border: 1px solid #282E3E; border-radius: 7px; }"
+			"QFrame#dockMapCard:hover { background: #1F2432; border-color: #E5B33A; }");
 
 		auto *lay = new QVBoxLayout(this);
-		lay->setContentsMargins(11, 9, 11, 9);
-		lay->setSpacing(4);
+		lay->setContentsMargins(12, 10, 12, 10);
+		lay->setSpacing(5);
 
 		auto *topRow = new QHBoxLayout();
-		topRow->setSpacing(6);
+		topRow->setSpacing(7);
+
+		if (svgIconPath) {
+			auto *ic = new QLabel(this);
+			ic->setPixmap(ui::svgIcon(svgIconPath, QColor("#E5B33A"), 15).pixmap(15, 15));
+			ic->setStyleSheet("background: transparent; border: none;");
+			ic->setFixedSize(16, 16);
+			topRow->addWidget(ic, 0, Qt::AlignVCenter);
+		}
 
 		auto *titleLbl = new QLabel(title, this);
-		titleLbl->setStyleSheet("color: #ECEEF2; font-size: 12px; font-weight: 700; background: transparent; border: none;");
+		titleLbl->setStyleSheet("color: #F3EFE6; font-size: 12px; font-weight: 700; background: transparent; border: none;");
 		titleLbl->setWordWrap(true);
 		topRow->addWidget(titleLbl, 1);
 
 		auto *catLbl = new QLabel(categoryTag, this);
 		catLbl->setStyleSheet(
-			"color: #D4A72C; background: rgba(212,167,44,24); border: 1px solid rgba(212,167,44,75); "
-			"border-radius: 4px; padding: 1px 6px; font-size: 10px; font-weight: 700;");
+			"color: #E5B33A; background: rgba(229,179,58,22); border: 1px solid rgba(229,179,58,68); "
+			"border-radius: 4px; padding: 1px 7px; font-size: 10px; font-weight: 600;");
 		catLbl->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
 		topRow->addWidget(catLbl, 0, Qt::AlignTop);
 		lay->addLayout(topRow);
 
 		auto *descLbl = new QLabel(desc, this);
-		descLbl->setStyleSheet("color: #8E94A3; font-size: 11px; background: transparent; border: none;");
+		descLbl->setStyleSheet("color: #949CAE; font-size: 11px; background: transparent; border: none;");
 		descLbl->setWordWrap(true);
 		lay->addWidget(descLbl);
 	}
@@ -317,46 +325,50 @@ OnboardingDialog::OnboardingDialog(EngineManager *engine, DurianApiClient *api, 
 {
 	setWindowTitle("Durian Streaming Studio — Tutorial interactivo");
 	setWindowIcon(QIcon(":/res/images/obs.png"));
-	setMinimumSize(780, 560);
-	resize(840, 600);
+	setMinimumSize(680, 480);
+	resize(880, 620);
 
+	// Hallmark Studio Console palette: Warm Obsidian (#0E1015), Elevated Slate (#13161E / #181C26),
+	// Warm Cream (#F3EFE6), Muted Slate (#949CAE), Burnished Amber (#E5B33A), Live Emerald (#2EB67D)
 	setStyleSheet(
 		ui::consoleBaseStyleSheet() +
-		"QDialog { background: #111216; color: #ECEEF2; }"
-		"QWidget#sidebar { background: #15171D; border-right: 1px solid #262933; }"
-		"QWidget#footerBar { background: #15171D; border-top: 1px solid #262933; }"
-		"QLabel#heroTitle { font-size: 20px; font-weight: 700; color: #ECEEF2; }"
-		"QLabel#stepTitle { font-size: 18px; font-weight: 700; color: #ECEEF2; }"
-		"QLabel#stepLead { font-size: 12px; color: #8E94A3; }"
-		"QLabel#brandTitle { font-size: 14px; font-weight: 700; color: #ECEEF2; }"
-		"QLabel#brandVer { font-size: 11px; color: #D4A72C; font-weight: 600; }"
-		"QPushButton#stepNav { background: transparent; color: #A6ACBC; border: 1px solid transparent; "
-		"  border-radius: 6px; padding: 9px 10px; font-size: 12px; font-weight: 600; text-align: left; }"
-		"QPushButton#stepNav:hover { background: #1D2028; color: #ECEEF2; }"
-		"QPushButton#stepNavActive { background: #1E212A; color: #ECEEF2; border: 1px solid #D4A72C; "
-		"  border-radius: 6px; padding: 9px 10px; font-size: 12px; font-weight: 700; text-align: left; }"
-		"QPushButton#btnTwitch { background: #2D1E52; border: 1px solid #7B4CE2; color: #FFFFFF; "
-		"  font-weight: 700; padding: 8px 14px; }"
-		"QPushButton#btnTwitch:hover { background: #3B286B; }"
-		"QPushButton#btnYouTube { background: #3A1619; border: 1px solid #E5484D; color: #FFFFFF; "
-		"  font-weight: 700; padding: 8px 14px; }"
-		"QPushButton#btnYouTube:hover { background: #4F1D21; }"
-		"QPushButton#btnKick { background: #133619; border: 1px solid #53FC18; color: #FFFFFF; "
-		"  font-weight: 700; padding: 8px 14px; }"
-		"QPushButton#btnKick:hover { background: #1D4F25; }"
-		"QPushButton#btnBmc { background: #332A12; border: 1px solid #D4A72C; color: #FDE68A; "
+		"QDialog { background: #0E1015; color: #F3EFE6; }"
+		"QWidget#sidebar { background: #13161E; border-right: 1px solid #242936; }"
+		"QWidget#footerBar { background: #13161E; border-top: 1px solid #242936; }"
+		"QLabel#heroTitle { font-size: 20px; font-weight: 700; color: #F3EFE6; }"
+		"QLabel#stepTitle { font-size: 18px; font-weight: 700; color: #F3EFE6; }"
+		"QLabel#stepLead { font-size: 12px; color: #949CAE; }"
+		"QLabel#brandTitle { font-size: 14px; font-weight: 700; color: #F3EFE6; }"
+		"QLabel#brandVer { font-size: 11px; color: #E5B33A; font-weight: 600; }"
+		"QPushButton#stepNav { background: transparent; color: #949CAE; border: 1px solid transparent; "
+		"  border-radius: 6px; padding: 9px 11px; font-size: 12px; font-weight: 600; text-align: left; }"
+		"QPushButton#stepNav:hover { background: #1A1F2B; color: #F3EFE6; }"
+		"QPushButton#stepNavActive { background: #1C212E; color: #F3EFE6; border: 1px solid #E5B33A; "
+		"  border-radius: 6px; padding: 9px 11px; font-size: 12px; font-weight: 700; text-align: left; }"
+		"QPushButton#stepNavDone { background: rgba(46,182,125,18); color: #D8F5E8; border: 1px solid rgba(46,182,125,85); "
+		"  border-radius: 6px; padding: 9px 11px; font-size: 12px; font-weight: 600; text-align: left; }"
+		"QPushButton#btnTwitch { background: #2B1D52; border: 1px solid #8A5CF5; color: #FFFFFF; "
+		"  font-weight: 700; padding: 8px 14px; border-radius: 5px; }"
+		"QPushButton#btnTwitch:hover { background: #3A276E; }"
+		"QPushButton#btnYouTube { background: #3B161B; border: 1px solid #E5484D; color: #FFFFFF; "
+		"  font-weight: 700; padding: 8px 14px; border-radius: 5px; }"
+		"QPushButton#btnYouTube:hover { background: #521E24; }"
+		"QPushButton#btnKick { background: #123618; border: 1px solid #53FC18; color: #FFFFFF; "
+		"  font-weight: 700; padding: 8px 14px; border-radius: 5px; }"
+		"QPushButton#btnKick:hover { background: #1C5225; }"
+		"QPushButton#btnBmc { background: #2E2510; border: 1px solid #E5B33A; color: #FDE68A; "
 		"  font-weight: 700; padding: 7px 12px; border-radius: 5px; }"
-		"QPushButton#btnBmc:hover { background: #453816; color: #FFFFFF; }"
-		"QPushButton#btnPayPal { background: #12263D; border: 1px solid #2B82D9; color: #DCEEFF; "
+		"QPushButton#btnBmc:hover { background: #423516; color: #FFFFFF; }"
+		"QPushButton#btnPayPal { background: #11243B; border: 1px solid #3B8AE8; color: #DCEEFF; "
 		"  font-weight: 700; padding: 7px 12px; border-radius: 5px; }"
-		"QPushButton#btnPayPal:hover { background: #193554; color: #FFFFFF; }"
-		"QPushButton#dockTile { background: #181A20; border: 1px solid #262933; border-radius: 6px; "
-		"  padding: 9px 10px; text-align: left; color: #ECEEF2; }"
-		"QPushButton#dockTile:hover { background: #20232C; border-color: #D4A72C; }"
-		"QFrame#infoStrip { background: #181A20; border: 1px solid #262933; border-radius: 6px; }"
-		"QFrame#donateStrip { background: #171A21; border: 1px solid #2E3240; border-radius: 6px; }"
-		"QLabel#codeUrl { background: #111216; border: 1px solid #262933; border-radius: 4px; "
-		"  padding: 5px 8px; color: #D4A72C; font-size: 11px; }"
+		"QPushButton#btnPayPal:hover { background: #183454; color: #FFFFFF; }"
+		"QFrame#infoStrip { background: #181C26; border: 1px solid #282E3E; border-radius: 7px; }"
+		"QFrame#twitchStrip { background: #181C26; border: 1px solid #282E3E; border-left: 3px solid #9146FF; border-radius: 7px; }"
+		"QFrame#youtubeStrip { background: #181C26; border: 1px solid #282E3E; border-left: 3px solid #FF3B3F; border-radius: 7px; }"
+		"QFrame#kickStrip { background: #181C26; border: 1px solid #282E3E; border-left: 3px solid #53FC18; border-radius: 7px; }"
+		"QFrame#donateStrip { background: #161A23; border: 1px solid #2E3446; border-radius: 7px; }"
+		"QLabel#codeUrl { background: #0E1015; border: 1px solid #282E3E; border-radius: 4px; "
+		"  padding: 5px 8px; color: #E5B33A; font-size: 11px; }"
 		"QCheckBox { color: #C7CBD6; font-size: 12px; spacing: 8px; }");
 
 	auto *root = new QVBoxLayout(this);
@@ -474,7 +486,7 @@ QWidget *OnboardingDialog::buildSidebar()
 	nameLbl->setObjectName("brandTitle");
 	brandText->addWidget(nameLbl);
 
-	auto *verLbl = new QLabel(QString("v%1 · %2").arg(kVersion, QString::fromUtf8(kEdition)), rail);
+	auto *verLbl = new QLabel(QString("v%1").arg(kVersion), rail);
 	verLbl->setObjectName("brandVer");
 	brandText->addWidget(verLbl);
 	brandRow->addLayout(brandText, 1);
@@ -487,32 +499,30 @@ QWidget *OnboardingDialog::buildSidebar()
 	lay->addSpacing(4);
 
 	static constexpr const char *kStepLabels[5] = {
-		"1. Bienvenida",
-		"2. Twitch y YouTube",
-		"3. Overlay de Durian",
-		"4. Mapa de paneles",
-		"5. Chat y listo",
+		"Bienvenida",
+		"Twitch, YT y Kick",
+		"Overlay de Durian",
+		"Mapa de paneles",
+		"Chat y listo",
+	};
+	static constexpr const char *kStepIcons[5] = {
+		ui::icons::kSpark,
+		ui::icons::kBroadcast,
+		ui::icons::kLayers,
+		ui::icons::kGrid,
+		ui::icons::kShield,
 	};
 
 	for (int i = 0; i < 5; ++i) {
-		auto *row = new QHBoxLayout();
-		row->setSpacing(6);
-
-		auto *dot = new QLabel("●", rail);
-		dot->setFixedWidth(14);
-		dot->setAlignment(Qt::AlignCenter);
-		dot->setStyleSheet("color: #3A3F4D; font-size: 10px;");
-		m_stepDots[i] = dot;
-
 		auto *btn = new QPushButton(QString::fromUtf8(kStepLabels[i]), rail);
 		btn->setObjectName("stepNav");
+		btn->setIcon(ui::svgIcon(kStepIcons[i], QColor("#949CAE"), 15));
+		btn->setIconSize(QSize(15, 15));
 		btn->setCursor(Qt::PointingHandCursor);
 		connect(btn, &QPushButton::clicked, this, [this, i]() { goToStep(i); });
 		m_stepButtons[i] = btn;
-
-		row->addWidget(dot);
-		row->addWidget(btn, 1);
-		lay->addLayout(row);
+		m_stepDots[i] = nullptr;
+		lay->addWidget(btn);
 	}
 
 	lay->addStretch(1);
@@ -548,8 +558,7 @@ QWidget *OnboardingDialog::buildStepWelcome()
 	heroTxt->addWidget(title);
 
 	auto *desc = new QLabel(
-		"En menos de 2 minutos dejarás conectadas tus cuentas de Twitch y YouTube, "
-		"añadirás el Overlay de Durian a tu escena y conocerás dónde está cada panel nativo.",
+		"En menos de 2 minutos conectarás Twitch, YouTube y Kick, añadirás tu overlay y conocerás cada panel nativo.",
 		hero);
 	desc->setObjectName("stepLead");
 	desc->setWordWrap(true);
@@ -570,33 +579,40 @@ QWidget *OnboardingDialog::buildStepWelcome()
 	auto *grid = new QGridLayout();
 	grid->setSpacing(10);
 
-	auto makeFeatureCard = [&](const QString &heading, const QString &body) {
+	auto makeFeatureCard = [&](const char *svgPath, const QString &heading, const QString &body) {
 		auto *card = new QFrame(page);
 		card->setObjectName("infoStrip");
 		auto *cLay = new QVBoxLayout(card);
 		cLay->setContentsMargins(12, 10, 12, 10);
-		cLay->setSpacing(4);
+		cLay->setSpacing(5);
+		auto *hRow = new QHBoxLayout();
+		hRow->setSpacing(7);
+		auto *ic = new QLabel(card);
+		ic->setPixmap(ui::svgIcon(svgPath, QColor("#E5B33A"), 15).pixmap(15, 15));
+		ic->setFixedSize(16, 16);
+		hRow->addWidget(ic);
 		auto *h = new QLabel(heading, card);
 		h->setObjectName("dockTitle");
+		hRow->addWidget(h, 1);
+		cLay->addLayout(hRow);
 		auto *b = new QLabel(body, card);
 		b->setObjectName("mutedText");
 		b->setWordWrap(true);
-		cLay->addWidget(h);
 		cLay->addWidget(b);
 		return card;
 	};
 
-	grid->addWidget(makeFeatureCard("Durian Spark AI (Local / BYOK)",
+	grid->addWidget(makeFeatureCard(ui::icons::kSpark, "Durian Spark AI (Local / BYOK)",
 					"Genera overlays HTML/CSS/JS por prompt con Ollama local o tu API Key, conectados al chat y alertas."),
 			0, 0);
-	grid->addWidget(makeFeatureCard("Multistream + Vertical 9:16",
-					"Emite a la vez en TikTok Live, Shorts y YouTube con lienzo 1080×1920 y Audio Ducking en 1 clic."),
+	grid->addWidget(makeFeatureCard(ui::icons::kSmartphone, "Multistream + Vertical 9:16",
+					"Emite a la vez en YouTube, Kick, TikTok Live y Shorts en 1080×1920 con Audio Ducking en 1 clic."),
 			0, 1);
-	grid->addWidget(makeFeatureCard("Screen Draw GPU + Overlays",
-					"Dibuja y anota en vivo sobre tu directo sin latencia o inyecta +130 overlays en 1 clic."),
+	grid->addWidget(makeFeatureCard(ui::icons::kPen, "Screen Draw GPU + Radio FM",
+					"Dibuja sobre tu directo sin latencia o inyecta +130 overlays (WoW, Fortnite, Radio Spotify) en 1 clic."),
 			1, 0);
-	grid->addWidget(makeFeatureCard("Chat Transparente + Voces TTS",
-					"Catálogo de voces Piper Neural, modelos .onnx propios, voces de Windows y tema Durian Obsidian."),
+	grid->addWidget(makeFeatureCard(ui::icons::kChat, "Chat Transparente + Voces TTS",
+					"Chat unificado Twitch, YouTube y Kick con voces Piper Neural, modelos .onnx y tema Durian Obsidian."),
 			1, 1);
 	lay->addLayout(grid);
 
@@ -612,6 +628,7 @@ QWidget *OnboardingDialog::buildStepWelcome()
 	migLay->addWidget(migLbl, 1);
 
 	auto *importBtn = new QPushButton("Importar de OBS", migrateStrip);
+	importBtn->setIcon(ui::svgIcon(ui::icons::kDownload, QColor("#E5B33A"), 14));
 	connect(importBtn, &QPushButton::clicked, this, [this]() {
 		if (m_callbacks.onImportObs) {
 			m_callbacks.onImportObs();
@@ -696,17 +713,22 @@ QWidget *OnboardingDialog::buildStepWelcome()
 
 QWidget *OnboardingDialog::buildStepAccounts()
 {
-	auto *page = new QWidget(this);
+	auto *scroll = new QScrollArea(this);
+	scroll->setWidgetResizable(true);
+	scroll->setFrameShape(QFrame::NoFrame);
+	scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+
+	auto *page = new QWidget(scroll);
 	auto *lay = new QVBoxLayout(page);
-	lay->setContentsMargins(0, 0, 0, 0);
-	lay->setSpacing(12);
+	lay->setContentsMargins(0, 0, 6, 0);
+	lay->setSpacing(10);
 
 	auto *title = new QLabel("Conecta Twitch, YouTube y Kick", page);
 	title->setObjectName("stepTitle");
 	lay->addWidget(title);
 
 	auto *lead = new QLabel(
-		"Inicia sesión en las plataformas que uses. Al terminar en el navegador, el estado se actualizará aquí automáticamente.",
+		"Sin claves de desarrollador: conecta tus canales en 1 clic para unificar el chat, las alertas y los overlays.",
 		page);
 	lead->setObjectName("stepLead");
 	lead->setWordWrap(true);
@@ -714,7 +736,7 @@ QWidget *OnboardingDialog::buildStepAccounts()
 
 	// Twitch Card
 	auto *twCard = new QFrame(page);
-	twCard->setObjectName("infoStrip");
+	twCard->setObjectName("twitchStrip");
 	auto *twLay = new QVBoxLayout(twCard);
 	twLay->setContentsMargins(14, 12, 14, 12);
 	twLay->setSpacing(8);
@@ -785,7 +807,7 @@ QWidget *OnboardingDialog::buildStepAccounts()
 
 	// YouTube Card
 	auto *ytCard = new QFrame(page);
-	ytCard->setObjectName("infoStrip");
+	ytCard->setObjectName("youtubeStrip");
 	auto *ytLay = new QVBoxLayout(ytCard);
 	ytLay->setContentsMargins(14, 12, 14, 12);
 	ytLay->setSpacing(8);
@@ -827,7 +849,7 @@ QWidget *OnboardingDialog::buildStepAccounts()
 
 	// Kick.com Card
 	auto *kickCard = new QFrame(page);
-	kickCard->setObjectName("infoStrip");
+	kickCard->setObjectName("kickStrip");
 	auto *kickLay = new QVBoxLayout(kickCard);
 	kickLay->setContentsMargins(14, 10, 14, 10);
 	kickLay->setSpacing(7);
@@ -930,7 +952,8 @@ QWidget *OnboardingDialog::buildStepAccounts()
 	lay->addLayout(refreshRow);
 
 	lay->addStretch(1);
-	return page;
+	scroll->setWidget(page);
+	return scroll;
 }
 
 QWidget *OnboardingDialog::buildStepOverlay()
@@ -966,16 +989,19 @@ QWidget *OnboardingDialog::buildStepOverlay()
 
 	auto *injectMainBtn = new QPushButton("Añadir Durian Overlay (1920×1080)", page);
 	injectMainBtn->setObjectName("btnAccent");
+	injectMainBtn->setIcon(ui::svgIcon(ui::icons::kLayers, QColor("#111216"), 14));
 	connect(injectMainBtn, &QPushButton::clicked, this,
 		[this]() { injectMainOverlay("Durian Overlay", "/overlay.html"); });
 	btnRow->addWidget(injectMainBtn);
 
-	auto *injectAlertsBtn = new QPushButton("Añadir solo Alertas", page);
+	auto *injectAlertsBtn = new QPushButton("Solo Alertas", page);
+	injectAlertsBtn->setIcon(ui::svgIcon(ui::icons::kBolt, QColor("#E5B33A"), 14));
 	connect(injectAlertsBtn, &QPushButton::clicked, this,
 		[this]() { injectMainOverlay("Durian · Alertas", "/overlays/alerts.html"); });
 	btnRow->addWidget(injectAlertsBtn);
 
 	auto *openGalleryBtn = new QPushButton("+130 Overlays", page);
+	openGalleryBtn->setIcon(ui::svgIcon(ui::icons::kGrid, QColor("#E5B33A"), 14));
 	connect(openGalleryBtn, &QPushButton::clicked, this, [this]() {
 		if (m_callbacks.onRevealDock) {
 			m_callbacks.onRevealDock(QStringLiteral("durian_dock_overlays"));
@@ -984,7 +1010,8 @@ QWidget *OnboardingDialog::buildStepOverlay()
 	});
 	btnRow->addWidget(openGalleryBtn);
 
-	auto *openSparkBtn = new QPushButton("Crear con Spark AI", page);
+	auto *openSparkBtn = new QPushButton("Spark AI", page);
+	openSparkBtn->setIcon(ui::svgIcon(ui::icons::kSpark, QColor("#E5B33A"), 14));
 	connect(openSparkBtn, &QPushButton::clicked, this, [this]() {
 		if (m_callbacks.onRevealDock) {
 			m_callbacks.onRevealDock(QStringLiteral("durian_dock_spark"));
@@ -1095,43 +1122,44 @@ QWidget *OnboardingDialog::buildStepDocksMap()
 		const char *title;
 		const char *desc;
 		const char *category;
+		const char *icon;
 	};
 	static constexpr DockEntry kDocks[] = {
 		{"durian_dock_dashboard", "Gestor del Stream + Ducking",
-		 "Título, categoría Twitch/YouTube, escenas y Audio Ducking en 1 clic.", "Emisión"},
+		 "Título, categoría Twitch/YouTube, escenas y Audio Ducking en 1 clic.", "Emisión", ui::icons::kSliders},
 		{"durian_dock_multistream", "Multistream + Vertical 9:16",
-		 "Emite a YouTube, Kick, TikTok Live y Shorts en 1080×1920 nativo.", "Emisión"},
+		 "Emite a YouTube, Kick, TikTok Live y Shorts en 1080×1920 nativo.", "Emisión", ui::icons::kBroadcast},
 		{"durian_dock_quickactions", "Acciones Rápidas",
-		 "Consola tipo Stream Deck con bancos de directo, chat y escenas.", "Emisión"},
+		 "Consola tipo Stream Deck con bancos de directo, chat y escenas.", "Emisión", ui::icons::kBolt},
 		{"durian_dock_streamdeck", "Elgato Stream Deck",
-		 "Plugin + perfil automático en 1 clic y medidores VU en vivo.", "Emisión"},
+		 "Plugin, perfil automático, pack de 16 iconos y medidores VU en vivo.", "Emisión", ui::icons::kGrid},
 		{"durian_dock_chat", "Chat Multistream",
-		 "Lee y responde a Twitch y YouTube desde un mismo chat.", "Interacción"},
+		 "Lee y responde a Twitch, YouTube y Kick desde un mismo chat.", "Interacción", ui::icons::kChat},
 		{"durian_dock_activity", "Feed de Actividad",
-		 "Historial en vivo de follows, subs, bits, raids y Super Chats.", "Interacción"},
+		 "Historial en vivo de follows, subs, bits, raids y Super Chats.", "Interacción", ui::icons::kBolt},
 		{"durian_dock_commands", "Comandos (!)",
-		 "Comandos personalizados con variables dinámicas y cooldowns.", "Interacción"},
+		 "Comandos personalizados con variables dinámicas y cooldowns.", "Interacción", ui::icons::kTerminal},
 		{"durian_dock_giveaway", "Sorteos",
-		 "Organiza sorteos con palabra clave directo desde el chat.", "Interacción"},
+		 "Organiza sorteos con palabra clave directo desde el chat.", "Interacción", ui::icons::kGift},
 		{"durian_dock_prediction", "Predicciones",
-		 "Crea encuestas con puntos de canal para tu audiencia.", "Interacción"},
+		 "Crea encuestas con puntos de canal para tu audiencia.", "Interacción", ui::icons::kStar},
 		{"durian_dock_spark", "Durian Spark AI",
-		 "Genera overlays HTML/CSS/JS por prompt con Ollama local o BYOK.", "Creativo"},
-		{"durian_dock_overlays", "Game Overlays (+130)",
-		 "Galería visual de overlays 16:9 y 9:16 con inyección en 1 clic.", "Creativo"},
+		 "Genera overlays HTML/CSS/JS por prompt con Ollama local o BYOK.", "Creativo", ui::icons::kSpark},
+		{"durian_dock_overlays", "Game Overlays (+135)",
+		 "WoW Forever/Alianza, Radio FM con Spotify, Fortnite y +130 packs.", "Creativo", ui::icons::kLayers},
 		{"durian_dock_screendraw", "Screen Draw (GPU)",
-		 "Dibuja y anota en vivo sobre tu directo (modo láser y ESC).", "Creativo"},
+		 "Dibuja y anota en vivo sobre tu directo (modo láser y ESC).", "Creativo", ui::icons::kPen},
 		{"durian_dock_socialmedia", "Social Media (Bucle)",
-		 "Alertas 3D automáticas de redes cada X seg/min en GPU.", "Creativo"},
+		 "Alertas 3D automáticas de redes cada X seg/min en GPU.", "Creativo", ui::icons::kMegaphone},
 		{"durian_dock_kpi", "Estadísticas",
-		 "Gráficos nativos de audiencia, retención e ingresos estimados.", "Sistema"},
+		 "Gráficos nativos de audiencia, retención e ingresos estimados.", "Sistema", ui::icons::kChart},
 		{"durian_dock_config", "Configuración",
-		 "Cuentas Twitch/YouTube, motor local, tema y actualizaciones.", "Sistema"},
+		 "Cuentas Twitch/YouTube/Kick, motor local, tema y actualizaciones.", "Sistema", ui::icons::kSettings},
 	};
 
 	for (const auto &d : kDocks) {
 		auto *card = new DockMapCard(
-			QString::fromUtf8(d.title), QString::fromUtf8(d.desc), QString::fromUtf8(d.category),
+			QString::fromUtf8(d.title), QString::fromUtf8(d.desc), QString::fromUtf8(d.category), d.icon,
 			[this, id = QString::fromUtf8(d.id), name = QString::fromUtf8(d.title)]() {
 				if (m_callbacks.onRevealDock) {
 					m_callbacks.onRevealDock(id);
@@ -1187,6 +1215,7 @@ QWidget *OnboardingDialog::buildStepReady()
 
 	auto *tryChatBtn = new QPushButton("Probar Chat Transparente", chatStrip);
 	tryChatBtn->setObjectName("btnAccent");
+	tryChatBtn->setIcon(ui::svgIcon(ui::icons::kChat, QColor("#111216"), 14));
 	connect(tryChatBtn, &QPushButton::clicked, this, [this]() {
 		if (m_callbacks.onToggleTransparentChat) {
 			m_callbacks.onToggleTransparentChat();
@@ -1207,8 +1236,13 @@ QWidget *OnboardingDialog::buildStepReady()
 	sumHeader->setObjectName("dockTitle");
 	sumLay->addWidget(sumHeader);
 
-	auto addSummaryRow = [&](const QString &label, QLabel **outPill) {
+	auto addSummaryRow = [&](const char *svgPath, const QColor &icCol, const QString &label, QLabel **outPill) {
 		auto *row = new QHBoxLayout();
+		row->setSpacing(8);
+		auto *ic = new QLabel(sumCard);
+		ic->setPixmap(ui::svgIcon(svgPath, icCol, 15).pixmap(15, 15));
+		ic->setFixedSize(16, 16);
+		row->addWidget(ic);
 		auto *lbl = new QLabel(label, sumCard);
 		auto *pill = new QLabel("Pendiente", sumCard);
 		pill->setObjectName("pillIdle");
@@ -1219,10 +1253,11 @@ QWidget *OnboardingDialog::buildStepReady()
 		*outPill = pill;
 	};
 
-	addSummaryRow("Motor local Durian Engine", &m_sumEngine);
-	addSummaryRow("Cuenta de Twitch", &m_sumTwitch);
-	addSummaryRow("Cuenta de YouTube Live", &m_sumYouTube);
-	addSummaryRow("Overlay de Durian en escena", &m_sumOverlay);
+	addSummaryRow(ui::icons::kBolt, QColor("#E5B33A"), "Motor local Durian Engine", &m_sumEngine);
+	addSummaryRow(ui::icons::kTwitch, QColor("#A970FF"), "Cuenta de Twitch", &m_sumTwitch);
+	addSummaryRow(ui::icons::kYouTube, QColor("#FF3B3F"), "Cuenta de YouTube Live", &m_sumYouTube);
+	addSummaryRow(ui::icons::kKick, QColor("#53FC18"), "Cuenta de Kick.com", &m_sumKick);
+	addSummaryRow(ui::icons::kLayers, QColor("#E5B33A"), "Overlay de Durian en escena", &m_sumOverlay);
 	lay->addWidget(sumCard);
 
 	auto *hubRow = new QHBoxLayout();
@@ -1281,17 +1316,18 @@ void OnboardingDialog::updateStepNavStyles()
 		(m_twitchConnected || m_ytConnected || m_kickConnected) && m_overlayInjected,
 	};
 
+	static constexpr const char *kStepIcons[5] = {
+		ui::icons::kSpark, ui::icons::kBroadcast, ui::icons::kLayers, ui::icons::kGrid, ui::icons::kShield,
+	};
+
 	for (int i = 0; i < 5; ++i) {
-		if (!m_stepButtons[i] || !m_stepDots[i]) continue;
-		ui::setWidgetRole(m_stepButtons[i],
-				  i == m_currentStep ? QStringLiteral("stepNavActive") : QStringLiteral("stepNav"));
-		if (stepDone[i]) {
-			m_stepDots[i]->setStyleSheet("color: #2EB67D; font-size: 10px;");
-		} else if (i == m_currentStep) {
-			m_stepDots[i]->setStyleSheet("color: #D4A72C; font-size: 10px;");
-		} else {
-			m_stepDots[i]->setStyleSheet("color: #3A3F4D; font-size: 10px;");
-		}
+		if (!m_stepButtons[i]) continue;
+		const bool active = (i == m_currentStep);
+		const QString role = active ? QStringLiteral("stepNavActive")
+					    : (stepDone[i] ? QStringLiteral("stepNavDone") : QStringLiteral("stepNav"));
+		ui::setWidgetRole(m_stepButtons[i], role);
+		const QColor icCol = active ? QColor("#E5B33A") : (stepDone[i] ? QColor("#2EB67D") : QColor("#949CAE"));
+		m_stepButtons[i]->setIcon(ui::svgIcon(kStepIcons[i], icCol, 15));
 	}
 }
 
@@ -1551,6 +1587,10 @@ void OnboardingDialog::updateSummaryChecklist()
 		m_sumYouTube->setText(m_ytConnected ? "Conectado" : "Opcional");
 		ui::setWidgetRole(m_sumYouTube, m_ytConnected ? QStringLiteral("pillOk") : QStringLiteral("pillIdle"));
 	}
+	if (m_sumKick) {
+		m_sumKick->setText(m_kickConnected ? "Conectado" : "Opcional");
+		ui::setWidgetRole(m_sumKick, m_kickConnected ? QStringLiteral("pillOk") : QStringLiteral("pillIdle"));
+	}
 	if (m_sumOverlay) {
 		m_sumOverlay->setText(m_overlayInjected ? "Añadido a la escena" : "Puedes añadirlo después");
 		ui::setWidgetRole(m_sumOverlay, m_overlayInjected ? QStringLiteral("pillOk") : QStringLiteral("pillIdle"));
@@ -1588,10 +1628,10 @@ void OnboardingDialog::flashFeedback(const QString &msg, bool isAlert)
 	m_feedbackTimer->start(3200);
 }
 
-// Clickable, word-wrapping card for the Step 4 interactive docks map (never clips text!)
+// Clickable, word-wrapping card with semantic SVG icon for Step 4 docks map (never clips text!)
 class DockMapCard : public QFrame {
 public:
-	DockMapCard(const QString &title, const QString &desc, const QString &categoryTag,
+	DockMapCard(const QString &title, const QString &desc, const QString &categoryTag, const char *svgIconPath,
 		    std::function<void()> onClick, QWidget *parent = nullptr)
 		: QFrame(parent),
 		  m_onClick(std::move(onClick))
@@ -1600,31 +1640,39 @@ public:
 		setCursor(Qt::PointingHandCursor);
 		setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
 		setStyleSheet(
-			"QFrame#dockMapCard { background: #181A20; border: 1px solid #262933; border-radius: 7px; }"
-			"QFrame#dockMapCard:hover { background: #20232C; border-color: #D4A72C; }");
+			"QFrame#dockMapCard { background: #181C26; border: 1px solid #282E3E; border-radius: 7px; }"
+			"QFrame#dockMapCard:hover { background: #1F2432; border-color: #E5B33A; }");
 
 		auto *lay = new QVBoxLayout(this);
-		lay->setContentsMargins(11, 9, 11, 9);
-		lay->setSpacing(4);
+		lay->setContentsMargins(12, 10, 12, 10);
+		lay->setSpacing(5);
 
 		auto *topRow = new QHBoxLayout();
-		topRow->setSpacing(6);
+		topRow->setSpacing(7);
+
+		if (svgIconPath) {
+			auto *ic = new QLabel(this);
+			ic->setPixmap(ui::svgIcon(svgIconPath, QColor("#E5B33A"), 15).pixmap(15, 15));
+			ic->setStyleSheet("background: transparent; border: none;");
+			ic->setFixedSize(16, 16);
+			topRow->addWidget(ic, 0, Qt::AlignVCenter);
+		}
 
 		auto *titleLbl = new QLabel(title, this);
-		titleLbl->setStyleSheet("color: #ECEEF2; font-size: 12px; font-weight: 700; background: transparent; border: none;");
+		titleLbl->setStyleSheet("color: #F3EFE6; font-size: 12px; font-weight: 700; background: transparent; border: none;");
 		titleLbl->setWordWrap(true);
 		topRow->addWidget(titleLbl, 1);
 
 		auto *catLbl = new QLabel(categoryTag, this);
 		catLbl->setStyleSheet(
-			"color: #D4A72C; background: rgba(212,167,44,24); border: 1px solid rgba(212,167,44,75); "
-			"border-radius: 4px; padding: 1px 6px; font-size: 10px; font-weight: 700;");
+			"color: #E5B33A; background: rgba(229,179,58,22); border: 1px solid rgba(229,179,58,68); "
+			"border-radius: 4px; padding: 1px 7px; font-size: 10px; font-weight: 600;");
 		catLbl->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
 		topRow->addWidget(catLbl, 0, Qt::AlignTop);
 		lay->addLayout(topRow);
 
 		auto *descLbl = new QLabel(desc, this);
-		descLbl->setStyleSheet("color: #8E94A3; font-size: 11px; background: transparent; border: none;");
+		descLbl->setStyleSheet("color: #949CAE; font-size: 11px; background: transparent; border: none;");
 		descLbl->setWordWrap(true);
 		lay->addWidget(descLbl);
 	}

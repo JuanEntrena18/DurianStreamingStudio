@@ -99,6 +99,7 @@ private:
 	QLabel *m_sumEngine = nullptr;
 	QLabel *m_sumTwitch = nullptr;
 	QLabel *m_sumYouTube = nullptr;
+	QLabel *m_sumKick = nullptr;
 	QLabel *m_sumOverlay = nullptr;
 
 	int m_currentStep = 0;
