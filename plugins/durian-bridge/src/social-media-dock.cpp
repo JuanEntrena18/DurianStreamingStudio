@@ -82,7 +82,7 @@ SocialMediaDockWidget::SocialMediaDockWidget(QWidget *parent)
 	auto *titleCol = new QVBoxLayout();
 	titleCol->setSpacing(1);
 	auto *icLbl = new QLabel(header);
-	icLbl->setPixmap(ui::svgIcon(ui::icons::kMegaphone, QColor("#D4A72C"), 14).pixmap(14, 14));
+	icLbl->setPixmap(ui::svgIcon(ui::icons::kMegaphone, QColor("#E8B93C"), 14).pixmap(14, 14));
 	hLay->addWidget(icLbl);
 	auto *title = new QLabel("Social Media", header);
 	title->setObjectName("dockTitle");
@@ -96,7 +96,8 @@ SocialMediaDockWidget::SocialMediaDockWidget(QWidget *parent)
 	m_statusPill->setObjectName("pillIdle");
 	hLay->addWidget(m_statusPill);
 
-	auto *injectBtn = new QPushButton("+ Escena", header);
+	auto *injectBtn = new QPushButton("Escena", header);
+	injectBtn->setIcon(ui::svgIcon(ui::icons::kPlus, QColor("#0C0E13"), 13));
 	injectBtn->setObjectName("btnAccent");
 	injectBtn->setToolTip("Añadir fuente GPU 'Durian Social Media' a la escena actual de OBS");
 	connect(injectBtn, &QPushButton::clicked, this, [this]() {
@@ -137,6 +138,7 @@ SocialMediaDockWidget::SocialMediaDockWidget(QWidget *parent)
 	playRow->addWidget(m_loopBtn, 2);
 
 	auto *nowBtn = new QPushButton("Lanzar ahora", ctrlStrip);
+	nowBtn->setIcon(ui::svgIcon(ui::icons::kBolt, QColor("#E8B93C"), 13));
 	nowBtn->setMinimumHeight(30);
 	connect(nowBtn, &QPushButton::clicked, this, [this]() { triggerNextAlert(); });
 	playRow->addWidget(nowBtn, 1);

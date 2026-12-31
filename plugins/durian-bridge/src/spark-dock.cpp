@@ -99,12 +99,12 @@ SparkDockWidget::SparkDockWidget(EngineManager *engine, QWidget *parent) : QWidg
 	setMinimumSize(210, 200);
 	setStyleSheet(
 		ui::consoleBaseStyleSheet() +
-		"QPushButton#chipBtn { background: #181A20; color: #C7CBD6; border: 1px solid #262933; "
-		"  border-radius: 4px; padding: 3px 7px; font-size: 10px; font-weight: 600; }"
-		"QPushButton#chipBtn:hover { border-color: #D4A72C; color: #FDE68A; background: #20232C; }"
-		"QListWidget { background: #111216; border: 1px solid #262933; border-radius: 5px; color: #ECEEF2; }"
-		"QListWidget::item { padding: 6px 8px; border-bottom: 1px solid #1C1E26; }"
-		"QListWidget::item:selected { background: #232734; color: #FDE68A; }");
+		"QPushButton#chipBtn { background: #13161F; color: #C8D0E0; border: 1px solid #262C3D; "
+		"  border-radius: 5px; padding: 3px 7px; font-size: 10px; font-weight: 600; }"
+		"QPushButton#chipBtn:hover { border-color: #E8B93C; color: #FBE49E; background: #191D29; }"
+		"QListWidget { background: #0C0E13; border: 1px solid #262C3D; border-radius: 6px; color: #F3EFE6; }"
+		"QListWidget::item { padding: 6px 8px; border-bottom: 1px solid #191D29; }"
+		"QListWidget::item:selected { background: #202636; color: #FBE49E; }");
 
 	m_net = new QNetworkAccessManager(this);
 
@@ -122,7 +122,7 @@ SparkDockWidget::SparkDockWidget(EngineManager *engine, QWidget *parent) : QWidg
 	auto *titleCol = new QVBoxLayout();
 	titleCol->setSpacing(1);
 	auto *icLbl = new QLabel(header);
-	icLbl->setPixmap(ui::svgIcon(ui::icons::kSpark, QColor("#D4A72C"), 14).pixmap(14, 14));
+	icLbl->setPixmap(ui::svgIcon(ui::icons::kSpark, QColor("#E8B93C"), 14).pixmap(14, 14));
 	hLay->addWidget(icLbl);
 	auto *title = new QLabel("Durian Spark", header);
 	title->setObjectName("dockTitle");

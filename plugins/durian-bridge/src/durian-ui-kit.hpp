@@ -15,19 +15,19 @@
 
 namespace durian::ui {
 
-// ── Durian Broadcast Console Design Tokens (6 core hex values) ──
+// ── Durian Nocturne Brass · Bespoke Hallmark Design Tokens ──
 namespace palette {
-constexpr const char *kCanvas = "#111216";        // Studio Slate (primary recess)
-constexpr const char *kSurface = "#181A20";       // Panel Deck (strips, inputs, active rows)
-constexpr const char *kSurfaceHover = "#20232B";  // Subtle hover lift
-constexpr const char *kBorder = "#262933";        // 1px Hairline Seam
-constexpr const char *kInk = "#ECEEF2";           // Chalk Ink (primary text & numbers)
-constexpr const char *kMuted = "#8E94A3";         // Muted Graphite (secondary context)
-constexpr const char *kAccent = "#D4A72C";        // Durian Gold (signature primary accent)
-constexpr const char *kAccentHover = "#E2B944";   // Durian Gold hover
-constexpr const char *kTally = "#E5484D";         // Broadcast Tally Red (LIVE / REC / Muted)
-constexpr const char *kSignal = "#2EB67D";        // Signal Mint (Connected / Healthy)
-constexpr const char *kInfo = "#4EA1F3";          // Broadcast Blue (Replay / Option A)
+constexpr const char *kCanvas = "#0C0E13";        // Obsidian Ink (deep broadcast recess)
+constexpr const char *kSurface = "#13161F";       // Elevated Slate (cards, strips, inputs)
+constexpr const char *kSurfaceHover = "#191D29";  // Tactile hover surface
+constexpr const char *kBorder = "#262C3D";        // Crisp Hairline Seam
+constexpr const char *kInk = "#F3EFE6";           // Warm Studio Ivory (primary text)
+constexpr const char *kMuted = "#8F98AC";         // Cool Pewter (secondary metadata)
+constexpr const char *kAccent = "#E8B93C";        // Burnished Brass-Amber (signature Durian)
+constexpr const char *kAccentHover = "#F2C956";   // Luminous Brass hover
+constexpr const char *kTally = "#F04E4E";         // Live Coral (LIVE / REC / Alert)
+constexpr const char *kSignal = "#27C281";        // Studio Jade (Connected / Active)
+constexpr const char *kInfo = "#4CA8F5";          // Telemetry Sky (Replay / Info)
 } // namespace palette
 
 // Shared base QSS for all 11 native Qt 6 docks (zero duplication, consistent tokens)
@@ -122,6 +122,12 @@ constexpr const char *kTerminal = "<polyline points='4 17 10 11 4 5' fill='none'
 				  "<line x1='12' y1='19' x2='20' y2='19' stroke='currentColor' stroke-width='2' stroke-linecap='round'/>";
 constexpr const char *kSettings = "<circle cx='12' cy='12' r='3' fill='none' stroke='currentColor' stroke-width='2'/>"
 				  "<path d='M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z' fill='none' stroke='currentColor' stroke-width='1.8'/>";
+constexpr const char *kPlus = "<line x1='12' y1='5' x2='12' y2='19' stroke='currentColor' stroke-width='2.4' stroke-linecap='round'/>"
+			      "<line x1='5' y1='12' x2='19' y2='12' stroke='currentColor' stroke-width='2.4' stroke-linecap='round'/>";
+constexpr const char *kRefresh = "<polyline points='23 4 23 10 17 10' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/>"
+				 "<path d='M20.49 15a9 9 0 1 1-2.12-9.36L23 10' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/>";
+constexpr const char *kCopy = "<rect x='9' y='9' width='13' height='13' rx='2' fill='none' stroke='currentColor' stroke-width='2'/>"
+			      "<path d='M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1' fill='none' stroke='currentColor' stroke-width='2'/>";
 } // namespace icons
 
 class DurianToast : public QLabel {

@@ -54,7 +54,7 @@ MultistreamDockWidget::MultistreamDockWidget(MultistreamManager *manager, QWidge
 	auto *titleCol = new QVBoxLayout();
 	titleCol->setSpacing(1);
 	auto *icLbl = new QLabel(header);
-	icLbl->setPixmap(ui::svgIcon(ui::icons::kBroadcast, QColor("#D4A72C"), 15).pixmap(15, 15));
+	icLbl->setPixmap(ui::svgIcon(ui::icons::kBroadcast, QColor("#E8B93C"), 15).pixmap(15, 15));
 	headerRow->addWidget(icLbl);
 	auto *title = new QLabel("Multistream RTMP", header);
 	title->setObjectName("dockTitle");
@@ -65,7 +65,8 @@ MultistreamDockWidget::MultistreamDockWidget(MultistreamManager *manager, QWidge
 	titleCol->addWidget(m_mainStreamLbl);
 	headerRow->addLayout(titleCol, 1);
 
-	m_toggleAddBtn = new QPushButton("+ Destino", header);
+	m_toggleAddBtn = new QPushButton("Destino", header);
+	m_toggleAddBtn->setIcon(ui::svgIcon(ui::icons::kPlus, QColor("#0C0E13"), 13));
 	m_toggleAddBtn->setObjectName("btnAccent");
 	m_toggleAddBtn->setCheckable(true);
 	connect(m_toggleAddBtn, &QPushButton::toggled, this, [this](bool on) {
@@ -85,6 +86,7 @@ MultistreamDockWidget::MultistreamDockWidget(MultistreamManager *manager, QWidge
 	auto *bulkRow = new QHBoxLayout();
 	bulkRow->setSpacing(6);
 	m_startAllBtn = new QPushButton("Iniciar todos", body);
+	m_startAllBtn->setIcon(ui::svgIcon(ui::icons::kPlay, QColor("#C8F5E1"), 12));
 	m_startAllBtn->setObjectName("btnStart");
 	connect(m_startAllBtn, &QPushButton::clicked, this, [this]() {
 		if (!m_manager) return;
@@ -100,6 +102,7 @@ MultistreamDockWidget::MultistreamDockWidget(MultistreamManager *manager, QWidge
 	bulkRow->addWidget(m_startAllBtn, 1);
 
 	m_stopAllBtn = new QPushButton("Detener todos", body);
+	m_stopAllBtn->setIcon(ui::svgIcon(ui::icons::kStop, QColor("#FFD8D9"), 12));
 	m_stopAllBtn->setObjectName("btnDanger");
 	connect(m_stopAllBtn, &QPushButton::clicked, this, [this]() {
 		if (!m_manager) return;

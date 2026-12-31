@@ -79,35 +79,35 @@ StreamManagerDockWidget::StreamManagerDockWidget(DurianApiClient *api, std::func
 	setStyleSheet(
 		ui::consoleBaseStyleSheet() +
 		// Broadcast Tally Strip (focal point of the console)
-		"QFrame#tallyOffline { background: #181A20; border: 1px solid #262933; border-radius: 6px; }"
-		"QFrame#tallyLive { background: #1E1517; border: 1px solid #E5484D; border-radius: 6px; }"
-		"QLabel#uptimeLbl { color: #ECEEF2; font-size: 22px; font-weight: 700; }"
-		// Compact recessed telemetry strip (no 4 separate rounded SaaS cards)
-		"QFrame#teleStrip { background: #15171C; border: 1px solid #262933; border-radius: 5px; }"
-		"QLabel#teleKey { color: #8E94A3; font-size: 11px; font-weight: 500; }"
-		"QLabel#teleVal { color: #ECEEF2; font-size: 15px; font-weight: 700; }"
-		"QLabel#teleSub { color: #6E7483; font-size: 10px; }"
+		"QFrame#tallyOffline { background: #13161F; border: 1px solid #262C3D; border-radius: 7px; }"
+		"QFrame#tallyLive { background: #221318; border: 1px solid #F04E4E; border-radius: 7px; }"
+		"QLabel#uptimeLbl { color: #F3EFE6; font-size: 22px; font-weight: 700; }"
+		// Compact recessed telemetry strip
+		"QFrame#teleStrip { background: #13161F; border: 1px solid #262C3D; border-radius: 7px; }"
+		"QLabel#teleKey { color: #8F98AC; font-size: 11px; font-weight: 500; }"
+		"QLabel#teleVal { color: #F3EFE6; font-size: 15px; font-weight: 700; }"
+		"QLabel#teleSub { color: #6E768A; font-size: 10px; }"
 		// Primary broadcast controls
-		"QPushButton#btnGoLive { background: #D4A72C; border: 1px solid #E2B944; color: #111216; "
-		"  font-size: 13px; font-weight: 700; min-height: 30px; border-radius: 5px; }"
-		"QPushButton#btnGoLive:hover { background: #E2B944; }"
-		"QPushButton#btnStopLive { background: #C7363B; border: 1px solid #E5484D; color: #FFFFFF; "
-		"  font-size: 13px; font-weight: 700; min-height: 30px; border-radius: 5px; }"
-		"QPushButton#btnStopLive:hover { background: #DC4146; }"
-		"QPushButton#btnRecIdle { min-height: 26px; }"
-		"QPushButton#btnRecActive { background: #3A1619; border: 1px solid #E5484D; color: #FFD8D9; min-height: 26px; }"
-		"QPushButton#btnStudioOn { background: rgba(212,167,44,30); border: 1px solid #D4A72C; color: #F7E19C; }"
+		"QPushButton#btnGoLive { background: #E8B93C; border: 1px solid #F2C956; color: #0C0E13; "
+		"  font-size: 13px; font-weight: 700; min-height: 32px; border-radius: 6px; }"
+		"QPushButton#btnGoLive:hover { background: #F2C956; }"
+		"QPushButton#btnStopLive { background: #D1383D; border: 1px solid #F04E4E; color: #FFFFFF; "
+		"  font-size: 13px; font-weight: 700; min-height: 32px; border-radius: 6px; }"
+		"QPushButton#btnStopLive:hover { background: #E04449; }"
+		"QPushButton#btnRecIdle { min-height: 28px; }"
+		"QPushButton#btnRecActive { background: #3D151B; border: 1px solid #F04E4E; color: #FFD8D9; min-height: 28px; }"
+		"QPushButton#btnStudioOn { background: rgba(232,185,60,30); border: 1px solid #E8B93C; color: #FBE49E; }"
 		// Audio mute switches
-		"QPushButton#audioOn { background: #162621; border: 1px solid #2EB67D; color: #C8F5E1; min-height: 24px; }"
-		"QPushButton#audioOn:hover { background: #1C332C; color: #FFFFFF; }"
-		"QPushButton#audioMuted { background: #3A1619; border: 1px solid #E5484D; color: #FFD8D9; min-height: 24px; }"
-		"QPushButton#audioMuted:hover { background: #4F1D21; color: #FFFFFF; }"
-		// Scene matrix (Program tally red)
-		"QPushButton#sceneBtn { background: #181A20; border: 1px solid #262933; color: #C5C9D3; "
-		"  padding: 7px 6px; font-size: 12px; font-weight: 600; }"
-		"QPushButton#sceneBtn:hover { background: #20232B; border-color: #454B5E; color: #FFFFFF; }"
-		"QPushButton#sceneProgram { background: #2D1619; border: 1px solid #E5484D; color: #FFFFFF; "
-		"  padding: 7px 6px; font-size: 12px; font-weight: 700; }");
+		"QPushButton#audioOn { background: #132822; border: 1px solid #27C281; color: #C8F5E1; min-height: 26px; }"
+		"QPushButton#audioOn:hover { background: #19362E; color: #FFFFFF; }"
+		"QPushButton#audioMuted { background: #3D151B; border: 1px solid #F04E4E; color: #FFD8D9; min-height: 26px; }"
+		"QPushButton#audioMuted:hover { background: #521C24; color: #FFFFFF; }"
+		// Scene matrix (Program tally coral)
+		"QPushButton#sceneBtn { background: #13161F; border: 1px solid #262C3D; color: #C8D0E0; "
+		"  padding: 7px 6px; font-size: 12px; font-weight: 600; border-radius: 6px; }"
+		"QPushButton#sceneBtn:hover { background: #191D29; border-color: #46506B; color: #F3EFE6; }"
+		"QPushButton#sceneProgram { background: #30151A; border: 1px solid #F04E4E; color: #FFFFFF; "
+		"  padding: 7px 6px; font-size: 12px; font-weight: 700; border-radius: 6px; }");
 
 	auto *outer = new QVBoxLayout(this);
 	outer->setContentsMargins(0, 0, 0, 0);

@@ -27,10 +27,10 @@ CommandsDockWidget::CommandsDockWidget(DurianApiClient *api, QWidget *parent) : 
 	setMinimumSize(210, 180);
 	setStyleSheet(
 		ui::consoleBaseStyleSheet() +
-		"QLabel#cmdTrigger { color: #F7E19C; font-size: 13px; font-weight: 700; }"
-		"QPushButton#varChip { background: #14161B; color: #8E94A3; border: 1px solid #262933; "
-		"  border-radius: 3px; padding: 2px 6px; font-size: 10px; font-weight: 600; }"
-		"QPushButton#varChip:hover { color: #F7E19C; border-color: #D4A72C; }");
+		"QLabel#cmdTrigger { color: #FBE49E; font-size: 13px; font-weight: 700; }"
+		"QPushButton#varChip { background: #13161F; color: #8F98AC; border: 1px solid #262C3D; "
+		"  border-radius: 4px; padding: 2px 6px; font-size: 10px; font-weight: 600; }"
+		"QPushButton#varChip:hover { color: #FBE49E; border-color: #E8B93C; }");
 
 	auto *outer = new QVBoxLayout(this);
 	outer->setContentsMargins(0, 0, 0, 0);
@@ -67,13 +67,15 @@ CommandsDockWidget::CommandsDockWidget(DurianApiClient *api, QWidget *parent) : 
 	});
 	hLay->addWidget(ioBtn);
 
-	auto *refBtn = new QPushButton("↻", header);
+	auto *refBtn = new QPushButton(header);
+	refBtn->setIcon(ui::svgIcon(ui::icons::kRefresh, QColor("#8F98AC"), 13));
 	refBtn->setObjectName("btnQuiet");
 	refBtn->setToolTip("Recargar lista de comandos");
 	connect(refBtn, &QPushButton::clicked, this, &CommandsDockWidget::refreshCommands);
 	hLay->addWidget(refBtn);
 
-	m_newBtn = new QPushButton("+ Nuevo", header);
+	m_newBtn = new QPushButton("Nuevo", header);
+	m_newBtn->setIcon(ui::svgIcon(ui::icons::kPlus, QColor("#0C0E13"), 13));
 	m_newBtn->setObjectName("btnAccent");
 	m_newBtn->setCheckable(true);
 	connect(m_newBtn, &QPushButton::toggled, this, [this](bool on) {

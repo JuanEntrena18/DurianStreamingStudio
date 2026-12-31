@@ -28,8 +28,8 @@ GiveawayDockWidget::GiveawayDockWidget(DurianApiClient *api, QWidget *parent) : 
 
 	setStyleSheet(
 		ui::consoleBaseStyleSheet() +
-		"QLabel#winnerCard { background: #1E1C14; border: 1px solid #D4A72C; border-radius: 6px; "
-		"  padding: 10px; color: #F7E19C; font-size: 14px; font-weight: 700; }");
+		"QLabel#winnerCard { background: #1D1A12; border: 1px solid #E8B93C; border-radius: 7px; "
+		"  padding: 10px; color: #FBE49E; font-size: 14px; font-weight: 700; }");
 
 	auto *outer = new QVBoxLayout(this);
 	outer->setContentsMargins(0, 0, 0, 0);
@@ -60,6 +60,7 @@ GiveawayDockWidget::GiveawayDockWidget(DurianApiClient *api, QWidget *parent) : 
 	hLay->addStretch(1);
 
 	auto *clearBtn = new QPushButton("Limpiar", header);
+	clearBtn->setIcon(ui::svgIcon(ui::icons::kTrash, QColor("#8F98AC"), 13));
 	clearBtn->setObjectName("btnQuiet");
 	connect(clearBtn, &QPushButton::clicked, this, &GiveawayDockWidget::clearEntrants);
 	hLay->addWidget(clearBtn);
@@ -80,6 +81,7 @@ GiveawayDockWidget::GiveawayDockWidget(DurianApiClient *api, QWidget *parent) : 
 	kwRow->addWidget(m_keywordEdit, 1);
 
 	m_toggleBtn = new QPushButton("Abrir sorteo", body);
+	m_toggleBtn->setIcon(ui::svgIcon(ui::icons::kPlay, QColor("#C8F5E1"), 12));
 	m_toggleBtn->setObjectName("btnStart");
 	m_toggleBtn->setCheckable(true);
 	connect(m_toggleBtn, &QPushButton::toggled, this, &GiveawayDockWidget::toggleOpen);
@@ -107,12 +109,14 @@ GiveawayDockWidget::GiveawayDockWidget(DurianApiClient *api, QWidget *parent) : 
 	auto *pickRow = new QHBoxLayout();
 	pickRow->setSpacing(6);
 	m_pickBtn = new QPushButton("Elegir ganador", body);
+	m_pickBtn->setIcon(ui::svgIcon(ui::icons::kStar, QColor("#0C0E13"), 13));
 	m_pickBtn->setObjectName("btnAccent");
 	m_pickBtn->setEnabled(false);
 	connect(m_pickBtn, &QPushButton::clicked, this, &GiveawayDockWidget::pickWinner);
 	pickRow->addWidget(m_pickBtn, 1);
 
 	auto *copyWinnerBtn = new QPushButton("Copiar", body);
+	copyWinnerBtn->setIcon(ui::svgIcon(ui::icons::kCopy, QColor("#D5DBE7"), 13));
 	copyWinnerBtn->setToolTip("Copiar último ganador");
 	connect(copyWinnerBtn, &QPushButton::clicked, this, [this]() {
 		if (!m_lastWinner.isEmpty()) {

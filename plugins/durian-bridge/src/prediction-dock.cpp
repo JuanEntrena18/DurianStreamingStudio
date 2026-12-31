@@ -49,9 +49,9 @@ void PredictionBarWidget::paintEvent(QPaintEvent *)
 
 	const QRectF r = QRectF(rect()).adjusted(1, 1, -1, -1);
 	QPainterPath card;
-	card.addRoundedRect(r, 6.0, 6.0);
-	p.fillPath(card, QColor("#181A20"));
-	p.setPen(QPen(QColor("#262933"), 1.0));
+	card.addRoundedRect(r, 7.0, 7.0);
+	p.fillPath(card, QColor("#13161F"));
+	p.setPen(QPen(QColor("#262C3D"), 1.0));
 	p.drawPath(card);
 
 	const int total = m_votesA + m_votesB;
@@ -125,7 +125,7 @@ PredictionDockWidget::PredictionDockWidget(DurianApiClient *api, QWidget *parent
 	hLay->addWidget(m_stateBadge);
 
 	auto *icLbl = new QLabel(header);
-	icLbl->setPixmap(ui::svgIcon(ui::icons::kStar, QColor("#D4A72C"), 14).pixmap(14, 14));
+	icLbl->setPixmap(ui::svgIcon(ui::icons::kStar, QColor("#E8B93C"), 14).pixmap(14, 14));
 	hLay->addWidget(icLbl);
 	auto *title = new QLabel("Predicciones", header);
 	title->setObjectName("dockTitle");

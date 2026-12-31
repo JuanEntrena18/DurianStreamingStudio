@@ -68,11 +68,11 @@ void TrendCardWidget::paintEvent(QPaintEvent *)
 
 	const QRectF r = QRectF(rect()).adjusted(1, 1, -1, -1);
 
-	// Recessed broadcast panel (no decorative top accent bar)
+	// Recessed broadcast panel (Durian Nocturne Brass)
 	QPainterPath bg;
-	bg.addRoundedRect(r, 6.0, 6.0);
-	p.fillPath(bg, QColor("#181A20"));
-	p.setPen(QPen(QColor("#262933"), 1.0));
+	bg.addRoundedRect(r, 7.0, 7.0);
+	p.fillPath(bg, QColor("#13161F"));
+	p.setPen(QPen(QColor("#262C3D"), 1.0));
 	p.drawPath(bg);
 
 	const qreal left = r.left() + 11.0;
@@ -80,13 +80,13 @@ void TrendCardWidget::paintEvent(QPaintEvent *)
 
 	// Sentence-case title
 	p.setFont(ui::uiFont(8, QFont::DemiBold));
-	p.setPen(QColor("#8E94A3"));
+	p.setPen(QColor("#8F98AC"));
 	p.drawText(QRectF(left, r.top() + 8, right - left, 15), Qt::AlignLeft | Qt::AlignVCenter, m_title);
 
-	// Trend delta pill (Signal Mint or Tally Red) on top-right
+	// Trend delta pill (Studio Jade or Live Coral) on top-right
 	if (m_hasDelta) {
 		const bool positive = m_deltaPct >= 0.0;
-		const QColor pillColor = positive ? QColor("#2EB67D") : QColor("#E5484D");
+		const QColor pillColor = positive ? QColor("#27C281") : QColor("#F04E4E");
 		const QString arrow = positive ? QStringLiteral("+") : QStringLiteral("-");
 		const QString deltaStr = QStringLiteral("%1%2%").arg(arrow).arg(std::abs(m_deltaPct), 0, 'f', 0);
 
@@ -106,20 +106,20 @@ void TrendCardWidget::paintEvent(QPaintEvent *)
 
 	// Main tabular readout
 	p.setFont(ui::monoFont(15, QFont::Bold));
-	p.setPen(QColor("#ECEEF2"));
+	p.setPen(QColor("#F3EFE6"));
 	p.drawText(QRectF(left, r.top() + 26, right - left, 26), Qt::AlignLeft | Qt::AlignVCenter, m_valueText);
 
 	// Optional subtext on right
 	if (!m_subText.isEmpty()) {
 		p.setFont(ui::uiFont(8, QFont::Normal));
-		p.setPen(QColor("#8E94A3"));
+		p.setPen(QColor("#8F98AC"));
 		p.drawText(QRectF(left, r.top() + 33, right - left, 18), Qt::AlignRight | Qt::AlignVCenter, m_subText);
 	}
 
 	// Thin restrained progress meter
 	const QRectF track(left, r.bottom() - 12, right - left, 4.0);
 	p.setPen(Qt::NoPen);
-	p.setBrush(QColor("#242731"));
+	p.setBrush(QColor("#202636"));
 	p.drawRoundedRect(track, 2.0, 2.0);
 
 	if (m_progress01 > 0.01) {
